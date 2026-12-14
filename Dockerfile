@@ -38,6 +38,12 @@ COPY frontend/style frontend/style
 COPY frontend/public frontend/public
 COPY frontend/sw.js frontend/sw.js
 
+# Trunk fingerprints the bundle, but these three scripts are copied as-is.
+# Change their cache key together when any of them changes.
+RUN cd frontend \
+ && assets=$(sha256sum sw.js public/route-layer.js public/vehicles.js | sha256sum | cut -c1-16) \
+ && sed -i "s/?v=dev/?v=$assets/g" index.html
+
 RUN touch shared/src/lib.rs && find frontend/src -name '*.rs' -exec touch {} + \
  && cd frontend && trunk build --release
 
