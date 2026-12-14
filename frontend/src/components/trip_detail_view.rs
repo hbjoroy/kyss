@@ -1,3 +1,4 @@
+use crate::journey::{duration, format_time};
 use kyss_shared::TripPattern;
 use leptos::prelude::*;
 
@@ -14,36 +15,26 @@ pub struct FullTripViewSignal(pub RwSignal<Option<TripPattern>>);
 pub fn TripDetailView(pattern: TripPattern) -> impl IntoView {
     let signal = expect_context::<FullTripViewSignal>();
 
-    let duration_mins = pattern.duration / 60;
+    let duration = duration(pattern.duration);
     let start = format_time(&pattern.start_time);
     let end = format_time(&pattern.end_time);
-    let summary = format!("{} → {}  ·  {} min", start, end, duration_mins);
+    let summary = format!("{start} → {end} · {duration}");
 
     view! {
-        <div class="trip-detail-fullview">
+        <div class="trip-detail-fullview" role="dialog" aria-label="Heile reisa" aria-modal="true">
             <div class="trip-detail-toolbar">
                 <button
                     class="trip-detail-close"
                     on:click=move |_| signal.0.set(None)
-                    title="Lukk"
+                    title="Lukk" aria-label="Lukk"
                 >
                     "✕"
                 </button>
                 <span class="trip-detail-summary">{summary}</span>
             </div>
             <div class="trip-detail-content">
-                <RouteDetailView pattern=pattern />
+                <RouteDetailView pattern=pattern fullscreen=true />
             </div>
         </div>
     }
-}
-
-fn format_time(iso: &str) -> String {
-    if let Some(t_idx) = iso.find('T') {
-        let time_part = &iso[t_idx + 1..];
-        if time_part.len() >= 5 {
-            return time_part[..5].to_string();
-        }
-    }
-    iso.to_string()
 }

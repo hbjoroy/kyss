@@ -48,6 +48,9 @@ pub struct JourneyRequest {
     /// Minimum transfer gap in minutes (sent as transferSlack in seconds to EnTur)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_transfer_minutes: Option<u32>,
+    /// Only full journey searches on map-capable clients need the shape.
+    #[serde(default)]
+    pub include_geometry: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,6 +77,9 @@ pub struct Leg {
     pub from_lon: f64,
     pub to_lat: f64,
     pub to_lon: f64,
+    /// Entur pointsOnLink, encoded polyline with five decimal places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polyline: Option<String>,
     /// ISO-8601 expected departure
     pub expected_start: String,
     /// ISO-8601 expected arrival
@@ -88,6 +94,11 @@ pub struct Leg {
     /// EnTur service journey ID for real-time updates
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_journey_id: Option<String>,
+    /// Operating day for the service, including trips crossing midnight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boarding: Option<Boarding>,
     /// Intermediate stops with times (transit legs only)
     #[serde(default)]
     pub intermediate_stops: Vec<IntermediateStop>,
@@ -100,10 +111,28 @@ pub struct LineSummary {
     pub name: String,
 }
 
+/// Boarding is at a particular visit, even if a line visits a stop twice.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Boarding {
+    pub index: usize,
+    pub expected_arrival: Option<String>,
+    pub realtime: bool,
+    /// Frontend cache of the links preceding this stop, loaded on expansion.
+    #[serde(skip)]
+    pub approach: Option<Vec<String>>,
+}
+
 /// An intermediate stop along a transit leg with arrival/departure times.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct IntermediateStop {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realtime: Option<bool>,
+    /// GeoJSON order, longitude then latitude. Absent on realtime updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f64; 2]>,
     /// ISO-8601 aimed (scheduled) arrival
     pub aimed_arrival: Option<String>,
     /// ISO-8601 expected (real-time) arrival
@@ -119,6 +148,8 @@ pub struct IntermediateStop {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServiceJourneyRealtime {
     pub estimated_calls: Vec<IntermediateStop>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approach: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

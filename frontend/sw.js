@@ -4,8 +4,9 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('fetch', (e) => {
-  // Network-first for API calls, cache-first for static assets
-  if (e.request.url.includes('/api/')) {
+  // Only cache our app shell. Map tiles use the provider's HTTP cache policy.
+  const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || e.request.method !== 'GET') {
     return;
   }
   e.respondWith(

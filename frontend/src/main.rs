@@ -1,5 +1,6 @@
 mod app;
 mod components;
+mod journey;
 mod pages;
 mod storage;
 

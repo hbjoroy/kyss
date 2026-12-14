@@ -1,275 +1,262 @@
-use kyss_shared::{JourneyRequest, JourneyResult, Stop};
+use kyss_shared::{JourneyResult, Stop, TripType};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_router::hooks::use_query_map;
+use leptos_router::hooks::{use_navigate, use_query_map};
 use wasm_bindgen::JsCast;
 
+use crate::components::icon::{Icon, IconPicker};
 use crate::components::journey_results::JourneyResults;
 use crate::components::stop_search::StopSearch;
 use crate::components::time_picker::TimePicker;
+use crate::journey::{JourneyScope, fetch_journey};
+use crate::storage::AppDataSignal;
 
-const API_BASE: &str = "/api";
+enum Search {
+    Editing,
+    Loading,
+    Results(JourneyResult),
+    Error(String),
+}
 
 #[component]
 pub fn SearchPage() -> impl IntoView {
-    let query_map = use_query_map();
+    let query_map = use_query_map().get_untracked();
 
-    let initial_from_name = query_map.read().get("from_name").unwrap_or_default();
-    let initial_to_name = query_map.read().get("to_name").unwrap_or_default();
-    let initial_from_id = query_map.read().get("from").unwrap_or_default();
-    let initial_to_id = query_map.read().get("to").unwrap_or_default();
-    let trip_type_id = query_map.read().get("trip_type_id").unwrap_or_default();
+    let initial_from_name = query_map.get("from_name").unwrap_or_default();
+    let initial_to_name = query_map.get("to_name").unwrap_or_default();
+    let initial_from_id = query_map.get("from").unwrap_or_default();
+    let initial_to_id = query_map.get("to").unwrap_or_default();
+    let trip_type_id = query_map.get("trip_type_id").unwrap_or_default();
 
-    let active_trip_type = {
-        let app_data = expect_context::<crate::storage::AppDataSignal>();
-        if trip_type_id.is_empty() {
-            None
-        } else {
-            app_data.data.get_untracked().trip_types.into_iter()
-                .find(|tt| tt.id == trip_type_id)
-        }
+    let app_data = expect_context::<AppDataSignal>();
+    let active = app_data
+        .data
+        .with_untracked(|d| d.trip_types.iter().find(|t| t.id == trip_type_id).cloned());
+
+    // Keep the original stop metadata for a saved route. Links without a saved
+    // favourite supply only stop IDs and labels.
+    let initial_stop = |id: &str, name: &str, saved: Option<&Stop>| {
+        RwSignal::new((!id.is_empty()).then(|| {
+            saved
+                .filter(|s| s.id == id)
+                .cloned()
+                .unwrap_or_else(|| Stop {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    lat: 0.0,
+                    lon: 0.0,
+                    quay_id: None,
+                    category: None,
+                })
+        }))
     };
-    let active_trip_type = RwSignal::new(active_trip_type);
-
-    let from_stop = RwSignal::new(if !initial_from_id.is_empty() {
-        Some(Stop {
-            id: initial_from_id.clone(),
-            name: initial_from_name.clone(),
-            lat: 0.0, lon: 0.0, quay_id: None, category: None,
-        })
-    } else { None });
-
-    let to_stop = RwSignal::new(if !initial_to_id.is_empty() {
-        Some(Stop {
-            id: initial_to_id.clone(),
-            name: initial_to_name.clone(),
-            lat: 0.0, lon: 0.0, quay_id: None, category: None,
-        })
-    } else { None });
+    let from_stop = initial_stop(
+        &initial_from_id,
+        &initial_from_name,
+        active.as_ref().map(|t| &t.from_stop),
+    );
+    let to_stop = initial_stop(
+        &initial_to_id,
+        &initial_to_name,
+        active.as_ref().map(|t| &t.to_stop),
+    );
+    let active_trip_type = StoredValue::new(active);
 
     let from_display = RwSignal::new(initial_from_name);
     let to_display = RwSignal::new(initial_to_name);
 
     let selected_time = RwSignal::new(Option::<String>::None);
-    let app_data = expect_context::<crate::storage::AppDataSignal>();
     let min_transfer = RwSignal::new(app_data.data.get_untracked().min_transfer_minutes);
-    let results = RwSignal::new(Option::<JourneyResult>::None);
-    let loading = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
 
-    let auto_search = !initial_from_id.is_empty() && !initial_to_id.is_empty();
+    let state = RwSignal::new(Search::Editing);
+    let editing = move || state.with(|s| matches!(s, Search::Editing));
+    let loading = move || state.with(|s| matches!(s, Search::Loading));
+    let can_search = move || from_stop.with(Option::is_some) && to_stop.with(Option::is_some);
+    let save_open = RwSignal::new(false);
 
     let do_search = move || {
-        let from = from_stop.get_untracked();
-        let to = to_stop.get_untracked();
+        let (Some(from), Some(to)) = (from_stop.get_untracked(), to_stop.get_untracked()) else {
+            return;
+        };
         let time = selected_time.get_untracked();
-        let transfer_mins = min_transfer.get_untracked();
-        if let (Some(from), Some(to)) = (from, to) {
-            loading.set(true);
-            error.set(None);
-            results.set(None);
-            spawn_local(async move {
-                match fetch_journey(&from.id, &to.id, time.as_deref(), Some(transfer_mins)).await {
-                    Ok(result) => results.set(Some(result)),
-                    Err(e) => error.set(Some(e)),
-                }
-                loading.set(false);
+        let minimum = min_transfer.get_untracked();
+        save_open.set(false);
+        state.set(Search::Loading);
+        spawn_local(async move {
+            let response = fetch_journey(
+                &from.id,
+                &to.id,
+                time.as_deref(),
+                minimum,
+                JourneyScope::Search,
+            )
+            .await;
+            state.try_set(match response {
+                Ok(result) => Search::Results(result),
+                Err(err) => Search::Error(err),
             });
-        }
+        });
     };
 
-    if auto_search { do_search(); }
-
-    let search_click = move |_| { do_search(); };
-
-    let on_from_select = Callback::new(move |stop: Stop| {
-        from_display.set(stop.name.clone());
-        from_stop.set(Some(stop));
-    });
-    let on_to_select = Callback::new(move |stop: Stop| {
-        to_display.set(stop.name.clone());
-        to_stop.set(Some(stop));
-    });
-    let can_search = move || from_stop.get().is_some() && to_stop.get().is_some();
+    if !initial_from_id.is_empty() && !initial_to_id.is_empty() {
+        do_search();
+    }
 
     let swap_stops = move |_| {
         let from = from_stop.get_untracked();
         let to = to_stop.get_untracked();
-        from_stop.set(to.clone());
-        to_stop.set(from.clone());
-        let fd = from_display.get_untracked();
-        let td = to_display.get_untracked();
-        from_display.set(td);
-        to_display.set(fd);
+        from_display.set(to.as_ref().map(|s| s.name.clone()).unwrap_or_default());
+        to_display.set(from.as_ref().map(|s| s.name.clone()).unwrap_or_default());
+        from_stop.set(to);
+        to_stop.set(from);
+        if !state.with_untracked(|s| matches!(s, Search::Editing)) {
+            do_search();
+        }
+    };
+
+    let unchanged = move || {
+        active_trip_type.with_value(|active| {
+            active.as_ref().is_some_and(|trip| {
+                from_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.from_stop.id))
+                    && to_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.to_stop.id))
+            })
+        })
+    };
+    let heading = move || {
+        if unchanged() {
+            active_trip_type
+                .get_value()
+                .map(|t| t.name)
+                .unwrap_or_default()
+        } else {
+            "Avgangar".into()
+        }
     };
 
     view! {
         <div class="search-page">
-            <div class="search-form">
+            <div class="row-heading search-nav">
+                <a class="text-button" href="/"><Icon name="back" />"Framsida"</a>
+                <Show when=move || !editing() && !unchanged()>
+                    <button class="text-button" on:click=move |_|save_open.update(|v|*v = !*v)>
+                        <Icon name="star" />{move || if save_open.get() { "Lukk" } else { "Lagre" }}
+                    </button>
+                </Show>
+            </div>
+            <div class="search-form" hidden=move || !editing()>
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
-                        <StopSearch label="Fra" on_select=on_from_select display_value=from_display opposite_stop=to_stop />
-                        <StopSearch label="Til" on_select=on_to_select display_value=to_display opposite_stop=from_stop />
+                        <StopSearch label="Frå" selection=from_stop display_value=from_display opposite_stop=to_stop />
+                        <StopSearch label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
                     </div>
-                    <button
-                        class="swap-btn"
-                        on:click=swap_stops
-                        disabled=move || from_stop.get().is_none() || to_stop.get().is_none()
-                        title="Bytt fra og til"
-                    >
-                        "⇅"
+                    <button class="swap-btn" on:click=swap_stops disabled=move || !can_search() aria-label="Snu reisa">
+                        <Icon name="swap" />
                     </button>
                 </div>
                 <TimePicker selected_time=selected_time />
                 <TransferGap min_transfer=min_transfer />
-                <button
-                    class="btn btn-primary search-btn"
-                    on:click=search_click
-                    disabled=move || !can_search() || loading.get()
-                >
-                    {move || if loading.get() { "Søker..." } else { "Søk reise" }}
+                <button class="btn btn-primary search-btn" on:click=move |_|do_search() disabled=move || !can_search()>
+                    "Vis avgangar"
                 </button>
             </div>
+            <Show when=move || !editing()>
+                <div class="search-summary">
+                    <div class="row-heading search-title">
+                        <h1>{heading}</h1>
+                        <button class="text-button" disabled=loading on:click=move |_| {
+                            state.set(Search::Editing);
+                            save_open.set(false);
+                        }>"Endre søk"</button>
+                    </div>
+                    <div class="route-row">
+                        <div class="route-labels">
+                            <div><span>"Frå"</span>{move || from_display.get()}</div>
+                            <div><span>"Til"</span>{move || to_display.get()}</div>
+                        </div>
+                        <button class="text-button" disabled=loading on:click=swap_stops
+                            aria-label="Snu reisa" title="Snu reisa">
+                            <Icon name="swap" /><span>"Snu reisa"</span>
+                        </button>
+                    </div>
+                </div>
+                <Show when=move || save_open.get()>
+                    <SaveFavourite from=from_stop to=to_stop active=active_trip_type open=save_open />
+                </Show>
+                <div class="row-heading departure-heading">
+                    <span>{move || selected_time.get()
+                        .and_then(|iso| chrono::DateTime::parse_from_rfc3339(&iso).ok())
+                        .map(|d| d.format("Frå %d.%m. kl. %H:%M").to_string())
+                        .unwrap_or_else(||"Neste avgangar".to_string())}</span>
+                    <button class="text-button" disabled=loading on:click=move |_|do_search()>"Oppdater"</button>
+                </div>
+            </Show>
 
-            {move || {
-                if let Some(err) = error.get() {
-                    view! { <div class="error-message"><p>"Feil: "{err}</p></div> }.into_any()
-                } else if let Some(result) = results.get() {
-                    view! { <JourneyResults result=result /> }.into_any()
-                } else {
-                    view! {}.into_any()
-                }
-            }}
-
-            <SaveTripTypeSection from_stop=from_stop to_stop=to_stop active_trip_type=active_trip_type />
+            {move || state.with(|s| match s {
+                Search::Editing => ().into_any(),
+                Search::Loading => view! { <p role="status" class="no-results">"Hentar avgangar …"</p> }.into_any(),
+                Search::Error(err) => view! { <p role="alert" class="error-message">{err.clone()}</p> }.into_any(),
+                Search::Results(result) => view! { <JourneyResults result=result.clone() /> }.into_any(),
+            })}
         </div>
     }
 }
 
 #[component]
-fn SaveTripTypeSection(
-    from_stop: RwSignal<Option<Stop>>,
-    to_stop: RwSignal<Option<Stop>>,
-    active_trip_type: RwSignal<Option<kyss_shared::TripType>>,
+fn SaveFavourite(
+    from: RwSignal<Option<Stop>>,
+    to: RwSignal<Option<Stop>>,
+    active: StoredValue<Option<TripType>>,
+    open: RwSignal<bool>,
 ) -> impl IntoView {
-    let show_save = RwSignal::new(false);
-    let trip_name = RwSignal::new(String::new());
-    let trip_icon = RwSignal::new("🚌".to_string());
-    let app_data = expect_context::<crate::storage::AppDataSignal>();
-
-    let save_new = move |_| {
-        let from = from_stop.get();
-        let to = to_stop.get();
-        let name = trip_name.get();
-        if let (Some(from), Some(to)) = (from, to) {
-            if !name.is_empty() {
-                let tt = kyss_shared::TripType {
-                    id: format!("tt-{}", js_sys::Date::now() as u64),
-                    name, icon: trip_icon.get(),
-                    from_stop: from, to_stop: to,
-                    line_preferences: vec![],
-                };
-                app_data.data.update(|d| { d.trip_types.push(tt); });
-                show_save.set(false);
-                trip_name.set(String::new());
+    let app = expect_context::<AppDataSignal>();
+    let name = RwSignal::new(String::new());
+    let icon = RwSignal::new("🚌".to_owned());
+    let navigate = use_navigate();
+    let submit = move |replace: bool| {
+        let (Some(from), Some(to)) = (from.get_untracked(), to.get_untracked()) else {
+            return;
+        };
+        if replace {
+            let Some(old) = active.get_value() else {
+                return;
+            };
+            app.data.update(|d| {
+                if let Some(saved) = d.trip_types.iter_mut().find(|s| s.id == old.id) {
+                    saved.from_stop = from;
+                    saved.to_stop = to;
+                }
+            });
+        } else {
+            let name = name.get_untracked().trim().to_owned();
+            if name.is_empty() {
+                return;
             }
+            let trip = TripType {
+                id: format!("tt-{}", js_sys::Date::now() as u64),
+                name,
+                icon: icon.get_untracked(),
+                from_stop: from,
+                to_stop: to,
+                line_preferences: vec![],
+            };
+            app.data.update(|d| d.trip_types.push(trip));
         }
+        navigate("/", Default::default());
     };
-
-    let update_existing = move |_| {
-        let from = from_stop.get();
-        let to = to_stop.get();
-        if let (Some(from), Some(to), Some(active)) = (from, to, active_trip_type.get_untracked()) {
-            app_data.data.update(|d| {
-                if let Some(existing) = d.trip_types.iter_mut().find(|t| t.id == active.id) {
-                    existing.from_stop = from;
-                    existing.to_stop = to;
-                }
-            });
-            active_trip_type.update(|att| {
-                if let Some(tt) = att {
-                    tt.from_stop = from_stop.get_untracked().unwrap();
-                    tt.to_stop = to_stop.get_untracked().unwrap();
-                }
-            });
-        }
-    };
-
-    let icons = ["🚌", "🏢", "🏠", "👫", "🚶", "🎉", "🛒", "🏋️"];
-
+    let replace = submit.clone();
     view! {
-        <div class="save-section">
-            <Show when=move || from_stop.get().is_some() && to_stop.get().is_some()>
-
-                {move || {
-                    if let Some(ref att) = active_trip_type.get() {
-                        let label = format!("Reisetype: {} {}", att.icon, att.name);
-                        view! {
-                            <p class="active-trip-type-label">{label}</p>
-                        }.into_any()
-                    } else {
-                        view! {}.into_any()
-                    }
-                }}
-
-                <Show
-                    when=move || !show_save.get()
-                    fallback=move || {
-                        view! {
-                            <div class="save-form">
-                                <input
-                                    type="text"
-                                    class="save-name-input"
-                                    placeholder="Navn på reisetype (f.eks. 'Til jobb')"
-                                    prop:value=trip_name
-                                    on:input=move |ev| {
-                                        let target = ev.target().unwrap();
-                                        let input: web_sys::HtmlInputElement = target.dyn_into().unwrap();
-                                        trip_name.set(input.value());
-                                    }
-                                />
-                                <div class="icon-picker">
-                                    {icons.into_iter().map(|icon| {
-                                        let icon_str = icon.to_string();
-                                        let icon_val = icon_str.clone();
-                                        view! {
-                                            <button
-                                                class="icon-btn"
-                                                class:selected=move || trip_icon.get() == icon_str
-                                                on:click=move |_| trip_icon.set(icon_val.clone())
-                                            >
-                                                {icon}
-                                            </button>
-                                        }
-                                    }).collect_view()}
-                                </div>
-                                <div class="save-actions">
-                                    <button class="btn btn-primary" on:click=save_new>"Lagre"</button>
-                                    <button class="btn btn-secondary" on:click=move |_| show_save.set(false)>"Avbryt"</button>
-                                </div>
-                            </div>
-                        }
-                    }
-                >
-                    <div class="save-buttons">
-                        {move || {
-                            if let Some(ref att) = active_trip_type.get() {
-                                let name = att.name.clone();
-                                view! {
-                                    <button class="btn btn-primary save-trip-btn" on:click=update_existing>
-                                        {format!("💾 Oppdater «{}»", name)}
-                                    </button>
-                                }.into_any()
-                            } else {
-                                view! {}.into_any()
-                            }
-                        }}
-                        <button class="btn btn-secondary save-trip-btn" on:click=move |_| show_save.set(true)>
-                            "💾 Lagre som ny reisetype"
-                        </button>
-                    </div>
-                </Show>
-            </Show>
+        <div class="save-form">
+            <label for="fav-name">"Ny favoritt"</label>
+            <input class="save-name-input" id="fav-name" placeholder="Til dømes «Til jobb»" bind:value=name />
+            <IconPicker icon=icon />
+            <div class="save-actions">
+                <button class="btn btn-primary" disabled=move ||name.get().trim().is_empty()
+                    on:click=move |_|submit(false)>"Lagre"</button>
+                <button class="btn btn-secondary" on:click=move |_|open.set(false)>"Avbryt"</button>
+            </div>
+            {active.get_value().map(|t| view!{
+                <button class="text-button" on:click=move |_|replace(true)>{format!("Oppdater «{}»", t.name)}</button>
+            })}
         </div>
     }
 }
@@ -289,10 +276,10 @@ fn TransferGap(min_transfer: RwSignal<u32>) -> impl IntoView {
 
     view! {
         <div class="transfer-gap">
-            <label>"Minimum byttetid"</label>
+            <label>"Minste bytetid"</label>
             <div class="transfer-gap-control">
                 <input
-                    type="range"
+                    type="range" aria-label="Minste bytetid"
                     min="0"
                     max="20"
                     step="1"
@@ -303,39 +290,4 @@ fn TransferGap(min_transfer: RwSignal<u32>) -> impl IntoView {
             </div>
         </div>
     }
-}
-
-async fn fetch_journey(from_id: &str, to_id: &str, date_time: Option<&str>, min_transfer_minutes: Option<u32>) -> Result<JourneyResult, String> {
-    let window = web_sys::window().unwrap();
-    let body = serde_json::to_string(&JourneyRequest {
-        from: from_id.to_string(), to: to_id.to_string(),
-        date_time: date_time.map(|s| s.to_string()), num_results: Some(5),
-        min_transfer_minutes,
-    }).map_err(|e| format!("{}", e))?;
-
-    let opts = web_sys::RequestInit::new();
-    opts.set_method("POST");
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-    let headers = web_sys::Headers::new().unwrap();
-    headers.set("Content-Type", "application/json").unwrap();
-    opts.set_headers(&headers);
-
-    let request = web_sys::Request::new_with_str_and_init(
-        &format!("{}/journey", API_BASE), &opts,
-    ).map_err(|e| format!("{:?}", e))?;
-
-    let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request))
-        .await.map_err(|e| format!("{:?}", e))?;
-    let resp: web_sys::Response = resp.dyn_into().map_err(|e| format!("{:?}", e))?;
-
-    if !resp.ok() {
-        let text = wasm_bindgen_futures::JsFuture::from(resp.text().unwrap())
-            .await.map_err(|e| format!("{:?}", e))?;
-        return Err(text.as_string().unwrap_or("Unknown error".to_string()));
-    }
-
-    let json = wasm_bindgen_futures::JsFuture::from(resp.json().unwrap())
-        .await.map_err(|e| format!("{:?}", e))?;
-    let result: JourneyResult = serde_wasm_bindgen::from_value(json).map_err(|e| format!("{:?}", e))?;
-    Ok(result)
 }

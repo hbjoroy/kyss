@@ -1,6 +1,7 @@
 pub mod geocoder;
 pub mod journey;
 pub mod service_journey;
+pub mod vehicles;
 
 use reqwest::Client;
 

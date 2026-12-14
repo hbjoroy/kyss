@@ -1,86 +1,140 @@
+use crate::app::Clock;
+use crate::components::route_map::{MapState, map_data, map_enabled, services};
+use crate::components::trip_detail_view::FullTripViewSignal;
+use crate::journey::{format_time, is_delayed, timestamp};
 use kyss_shared::{Leg, ServiceJourneyRealtime, TransportMode, TripPattern};
 use leptos::prelude::*;
-use leptos::task::spawn_local;
+use leptos::task::spawn_local_scoped_with_cancellation;
 use wasm_bindgen::JsCast;
 
 #[component]
-pub fn RouteDetailView(pattern: TripPattern) -> impl IntoView {
-    let now_signal = RwSignal::new(current_time_ms());
+pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool) -> impl IntoView {
+    let now_signal = expect_context::<Clock>().0;
+    let geometry = map_data(&pattern.legs);
+    let full_trip = expect_context::<FullTripViewSignal>();
+    let paused = move || !fullscreen && full_trip.0.with(Option::is_some);
+    let map = MapState {
+        ready: RwSignal::new(false),
+        selected: RwSignal::new(None),
+    };
+    provide_context(map);
     let legs_signal = RwSignal::new(pattern.legs);
 
-    // Collect service journey IDs for polling
-    let sj_ids: Vec<(usize, String)> = legs_signal
-        .get_untracked()
-        .iter()
-        .enumerate()
-        .filter_map(|(i, leg)| leg.service_journey_id.as_ref().map(|id| (i, id.clone())))
-        .collect();
-
-    Effect::new(move |_| {
-        use gloo_timers::callback::Interval;
-        let sj_ids = sj_ids.clone();
-
-        // Initial real-time fetch
-        for (leg_idx, sj_id) in sj_ids.iter().cloned() {
-            let legs_signal = legs_signal;
-            spawn_local(async move {
-                if let Ok(rt) = fetch_service_journey_realtime(&sj_id).await {
-                    legs_signal.update(|legs| {
-                        if let Some(leg) = legs.get_mut(leg_idx) {
-                            update_leg_from_realtime(leg, &rt);
-                        }
-                    });
-                }
-            });
-        }
-
-        // Tick every 30 seconds: update time + fetch real-time
-        let interval = Interval::new(30_000, move || {
-            now_signal.set(current_time_ms());
-            for (leg_idx, sj_id) in sj_ids.clone() {
-                let legs_signal = legs_signal;
-                spawn_local(async move {
-                    if let Ok(rt) = fetch_service_journey_realtime(&sj_id).await {
-                        legs_signal.update(|legs| {
-                            if let Some(leg) = legs.get_mut(leg_idx) {
-                                update_leg_from_realtime(leg, &rt);
-                            }
+    let sj_ids: Vec<_> = legs_signal.with_untracked(|legs| {
+        legs.iter()
+            .enumerate()
+            .filter_map(|(i, leg)| leg.service_journey_id.clone().map(|id| (i, id)))
+            .collect()
+    });
+    if !sj_ids.is_empty() {
+        spawn_local_scoped_with_cancellation(async move {
+            loop {
+                if !document().hidden()
+                    && (fullscreen || full_trip.0.with_untracked(Option::is_none))
+                {
+                    for (i, id) in &sj_ids {
+                        let (date, boarding) = legs_signal.with_untracked(|legs| {
+                            let leg = &legs[*i];
+                            let index = map_enabled()
+                                .then(|| approach_index(leg, js_sys::Date::now() as i64))
+                                .flatten();
+                            (leg.service_date.clone(), index)
                         });
+                        if let Ok(rt) = fetch_service_journey_realtime(id, date, boarding).await {
+                            legs_signal.update(|legs| update_leg_from_realtime(&mut legs[*i], &rt));
+                        }
                     }
-                });
+                }
+                gloo_timers::future::TimeoutFuture::new(30_000).await;
             }
         });
-        interval.forget();
-    });
+    }
 
     view! {
         <div class="route-detail">
+            <div class="route-legs">
+                {move || legs_signal.get().into_iter()
+                    .map(|leg| view! { <LegTimeline leg=leg now=now_signal /> })
+                    .collect_view()}
+            </div>
             {move || {
-                legs_signal
-                    .get()
-                    .into_iter()
-                    .map(|leg| {
-                        view! { <LegTimeline leg=leg now=now_signal /> }
-                    })
-                    .collect_view()
+                if paused() {
+                    map.ready.set(false);
+                    map.selected.set(None);
+                    return None;
+                }
+                geometry.as_ref().map(|data| view! {
+                    <kyss-route-map data-route=data.clone() data-services=move || legs_signal.with(|legs| services(legs)) role="region" aria-label="Rutekart"
+                        on:change=move |ev| {
+                            let target = event_target::<web_sys::Element>(&ev);
+                            let ready = target.has_attribute("data-ready");
+                            if map.ready.get_untracked() != ready { map.ready.set(ready); }
+                            map.selected.set(target.get_attribute("data-selected"));
+                        }>
+                    </kyss-route-map>
+                })
             }}
         </div>
     }
 }
 
-/// Match real-time estimated calls back to our leg's stops by name.
+// The real-time request runs every 30 seconds. Allow one minute of lead
+// time so a map held open can show the approach at the ten-minute mark.
+fn approach_index(leg: &Leg, now: i64) -> Option<usize> {
+    let boarding = leg.boarding.as_ref()?;
+    (boarding.index > 0
+        && boarding.approach.is_none()
+        && leg.polyline.is_some()
+        && matches!(leg.mode, TransportMode::Bus | TransportMode::Coach)
+        && (1..=11 * 60_000).contains(&(boarding_time(leg)? - now)))
+    .then_some(boarding.index)
+}
+
+fn boarding_time(leg: &Leg) -> Option<i64> {
+    let arrival = leg
+        .boarding
+        .as_ref()
+        .and_then(|b| b.expected_arrival.as_deref())
+        .and_then(timestamp);
+    arrival.or_else(|| timestamp(&leg.expected_start))
+}
+
+fn arrival_label(info: Option<(i64, &'static str)>, now: i64) -> Option<String> {
+    let (eta, label) = info?;
+    let left = eta - now;
+    if !(1..=10 * 60_000).contains(&left) {
+        return None;
+    }
+    Some(if left < 60_000 {
+        format!("{label} om under 1 min")
+    } else {
+        format!("{label} om {} min", left / 60_000)
+    })
+}
+
+/// The same stop can occur more than once on a run.
 fn update_leg_from_realtime(leg: &mut Leg, rt: &ServiceJourneyRealtime) {
-    // Find departure stop (from_name) and arrival stop (to_name) in real-time data
     for call in &rt.estimated_calls {
-        if call.name == leg.from_name {
+        let is_boarding = match (&leg.boarding, call.index) {
+            (Some(b), Some(i)) => i == b.index,
+            _ => call.name == leg.from_name,
+        };
+        if is_boarding {
             if let Some(ref t) = call.expected_departure {
                 leg.expected_start = t.clone();
             }
-        }
-        if call.name == leg.to_name {
-            if let Some(ref t) = call.expected_arrival {
-                leg.expected_end = t.clone();
+            if let Some(b) = &mut leg.boarding {
+                b.expected_arrival = call.expected_arrival.clone();
+                b.realtime = call.realtime.unwrap_or(false);
+                if let Some(path) = &rt.approach {
+                    b.approach = Some(path.clone());
+                }
             }
+        }
+        if call.name == leg.to_name
+            && let Some(ref t) = call.expected_arrival
+        {
+            leg.expected_end = t.clone();
         }
     }
 
@@ -95,12 +149,19 @@ fn update_leg_from_realtime(leg: &mut Leg, rt: &ServiceJourneyRealtime) {
 
 async fn fetch_service_journey_realtime(
     sj_id: &str,
+    date: Option<String>,
+    boarding: Option<usize>,
 ) -> Result<ServiceJourneyRealtime, String> {
     let window = web_sys::window().unwrap();
-    let url = format!("/api/service-journey/{}", urlencoding::encode(sj_id));
+    let mut url = format!("/api/service-journey/{}", urlencoding::encode(sj_id));
+    if let Some(date) = date {
+        url.push_str(&format!("?date={}", urlencoding::encode(&date)));
+        if let Some(index) = boarding {
+            url.push_str(&format!("&boarding={index}"));
+        }
+    }
 
-    let request = web_sys::Request::new_with_str(&url)
-        .map_err(|e| format!("{:?}", e))?;
+    let request = web_sys::Request::new_with_str(&url).map_err(|e| format!("{:?}", e))?;
 
     let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request))
         .await
@@ -118,7 +179,7 @@ async fn fetch_service_journey_realtime(
 }
 
 #[component]
-fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
+fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
     let is_walking = leg.mode == TransportMode::Foot;
 
     if is_walking {
@@ -157,7 +218,18 @@ fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
     let arr_time = leg.expected_end.clone();
     let aimed_dep = leg.aimed_start.clone();
     let aimed_arr = leg.aimed_end.clone();
+    let eta = if matches!(leg.mode, TransportMode::Bus | TransportMode::Coach) {
+        let label = match leg.boarding.as_ref() {
+            Some(b) if b.expected_arrival.is_some() && b.realtime => "Kjem",
+            Some(b) if b.expected_arrival.is_some() => "Etter ruta",
+            _ => "Avgang",
+        };
+        boarding_time(&leg).map(|time| (time, label))
+    } else {
+        None
+    };
     let intermediate = leg.intermediate_stops;
+    let arriving = Memo::new(move |_| arrival_label(eta, now.get()));
     let stop_count = intermediate.len() + 2;
 
     view! {
@@ -167,6 +239,7 @@ fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
                 <span class="timeline-line-label">{line_label}</span>
                 <span class="timeline-stop-count">{stop_count}" stopp"</span>
             </div>
+            {move || arriving.get().map(|label| view! { <div class="boarding-eta">{label}</div> })}
             <div class="timeline-stops">
                 {
                     let dep = dep_time.clone();
@@ -177,6 +250,7 @@ fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
                             name=name
                             time=dep.clone()
                             aimed_time=aimed
+                            position=Some([leg.from_lon, leg.from_lat])
                             is_origin=true
                             is_destination=false
                             now=now
@@ -199,6 +273,7 @@ fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
                                 name=name
                                 time=time
                                 aimed_time=aimed
+                                position=stop.position
                                 is_origin=false
                                 is_destination=false
                                 now=now
@@ -217,6 +292,7 @@ fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
                             time=arr.clone()
                             aimed_time=aimed
                             is_origin=false
+                            position=Some([leg.to_lon, leg.to_lat])
                             is_destination=true
                             now=now
                         />
@@ -231,16 +307,20 @@ fn LegTimeline(leg: Leg, now: RwSignal<f64>) -> impl IntoView {
 #[component]
 fn TimelineStop(
     name: String,
+    position: Option<[f64; 2]>,
     time: String,
     aimed_time: Option<String>,
     is_origin: bool,
     is_destination: bool,
-    now: RwSignal<f64>,
+    now: ReadSignal<i64>,
 ) -> impl IntoView {
-    let time_ms = parse_iso_ms(&time);
+    let map = expect_context::<MapState>();
+    let point = position.map(|[lon, lat]| format!("{lon},{lat}"));
+    let label = format!("Vis {name} på kartet");
+    let time_ms = timestamp(&time).unwrap_or_default();
     let time_display = format_time(&time);
 
-    let delayed = aimed_time.as_ref().map(|a| a != &time).unwrap_or(false);
+    let delayed = is_delayed(aimed_time.as_deref(), &time);
     let aimed_display = if delayed {
         aimed_time.as_ref().map(|t| format_time(t))
     } else {
@@ -248,7 +328,7 @@ fn TimelineStop(
     };
 
     let passed = Memo::new(move |_| {
-        if time_ms > 0.0 {
+        if time_ms > 0 {
             now.get() > time_ms
         } else {
             false
@@ -278,35 +358,44 @@ fn TimelineStop(
                 <span class:delayed=delayed>{time_display.clone()}</span>
                 {aimed_display.map(|a| view! { <span class="aimed-time">" "{a}</span> })}
             </div>
-            <div class="timeline-stop-name">{name.clone()}</div>
+            {move || {
+                if map.ready.get() && let Some(ref coords) = point {
+                    let chosen = coords.clone();
+                    let selected = move || map.selected.with(|v| v.as_ref() == Some(&chosen)).to_string();
+                    view! {
+                        <button type="button" class="timeline-stop-name" data-point=coords.clone()
+                            aria-pressed=selected aria-label=label.clone() title=label.clone()>{name.clone()}</button>
+                    }.into_any()
+                } else {
+                    view! { <div class="timeline-stop-name">{name.clone()}</div> }.into_any()
+                }
+            }}
         </div>
     }
 }
 
-fn format_time(iso: &str) -> String {
-    if let Some(t_idx) = iso.find('T') {
-        let time_part = &iso[t_idx + 1..];
-        if time_part.len() >= 5 {
-            return time_part[..5].to_string();
-        }
-    }
-    iso.to_string()
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn parse_iso_ms(iso: &str) -> f64 {
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(iso) {
-        dt.timestamp_millis() as f64
-    } else if iso.find('T').is_some() {
-        let s = iso.trim();
-        chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%:z")
-            .or_else(|_| chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%:z"))
-            .map(|dt| dt.timestamp_millis() as f64)
-            .unwrap_or(0.0)
-    } else {
-        0.0
+    #[test]
+    fn count_down_to_arrival_not_departure() {
+        let leg: Leg = serde_json::from_value(serde_json::json!({
+            "mode":"bus","from_name":"A","to_name":"B","from_lat":60,"from_lon":5,
+            "to_lat":60,"to_lon":5,"expected_start":"2026-12-14T21:37:42+01:00",
+            "expected_end":"2026-12-14T21:49:00+01:00","polyline":"line",
+            "boarding":{"index":25,"expected_arrival":"2026-12-14T21:37:12+01:00","realtime":true}
+        }))
+        .unwrap();
+        let eta = boarding_time(&leg).unwrap();
+        let label = Some((eta, "Kjem"));
+        assert_eq!(eta, timestamp("2026-12-14T21:37:12+01:00").unwrap());
+        assert_eq!(approach_index(&leg, eta - 610_000), Some(25));
+        assert_eq!(arrival_label(label, eta - 600_001), None);
+        assert_eq!(
+            arrival_label(label, eta - 600_000).as_deref(),
+            Some("Kjem om 10 min")
+        );
+        assert_eq!(arrival_label(label, eta), None);
     }
-}
-
-fn current_time_ms() -> f64 {
-    js_sys::Date::now()
 }

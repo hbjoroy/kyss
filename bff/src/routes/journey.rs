@@ -11,9 +11,7 @@ async fn plan_journey(
     State(entur): State<EnturClient>,
     Json(req): Json<JourneyRequest>,
 ) -> Result<Json<JourneyResult>, String> {
-    let result = entur
-        .plan_journey(&req.from, &req.to, req.date_time, req.num_results, req.min_transfer_minutes)
-        .await?;
+    let result = entur.plan_journey(req).await?;
     Ok(Json(result))
 }
 

@@ -1,37 +1,160 @@
+use crate::app::Clock;
+use crate::components::icon::{FavouriteIcon, Icon};
+use crate::journey::{Connection, Departure, JourneyScope, fetch_journey};
+use crate::storage::AppDataSignal;
+use gloo_timers::future::TimeoutFuture;
 use kyss_shared::TripType;
 use leptos::prelude::*;
+use leptos::task::spawn_local_scoped_with_cancellation;
+
+enum Preview {
+    Loading,
+    Ready(Vec<Departure>),
+    Unavailable,
+}
 
 #[component]
-pub fn TripTypeCard(
-    trip_type: TripType,
-    #[prop(into)] on_search: Callback<TripType>,
-    #[prop(into)] on_delete: Callback<String>,
-) -> impl IntoView {
-    let id = trip_type.id.clone();
-    let tt_for_search = trip_type.clone();
-    let icon = trip_type.icon.clone();
-    let name = trip_type.name.clone();
-    let route = format!("{} → {}", trip_type.from_stop.name, trip_type.to_stop.name);
+fn NextDeparture(from: String, to: String, minimum: u32) -> impl IntoView {
+    let clock = expect_context::<Clock>();
+    let (preview, set_preview) = signal(Preview::Loading);
+    // Cache a few alternatives so the next departure takes over between refreshes.
+    spawn_local_scoped_with_cancellation(async move {
+        loop {
+            let response = fetch_journey(&from, &to, None, minimum, JourneyScope::Favourite).await;
+            set_preview.set(match response {
+                Ok(r) => Preview::Ready(
+                    r.trip_patterns
+                        .iter()
+                        .filter_map(Departure::from_trip)
+                        .collect(),
+                ),
+                Err(_) => Preview::Unavailable,
+            });
+            TimeoutFuture::new(60_000).await;
+            while document().hidden() {
+                TimeoutFuture::new(5000).await;
+            }
+        }
+    });
+
+    let summary = Memo::new(move |_| {
+        preview.with(|state| {
+            let now = clock.0.get();
+            match state {
+                Preview::Loading => ("Hentar …".to_owned(), String::new(), None),
+                Preview::Unavailable => ("Prøv igjen".to_owned(), String::new(), None),
+                Preview::Ready(trips) => trips
+                    .iter()
+                    .find_map(|trip| {
+                        let left = trip.relative(now)?;
+                        let change = match trip.connection {
+                            Connection::Direct => None,
+                            c => Some(c.label()),
+                        };
+                        Some((trip.time.format("%H:%M").to_string(), left, change))
+                    })
+                    .unwrap_or_else(|| ("Ingen treff".into(), String::new(), None)),
+            }
+        })
+    });
+    view! {
+        <span class="next-departure">
+            {move || {
+                let (time, left, change) = summary.get();
+                view! {
+                    <strong class:empty-time=left.is_empty()>{time}</strong>
+                    <span>{left}</span>
+                    {change.map(|s|view! { <small>{s}</small> })}
+                }
+            }}
+        </span>
+    }
+}
+
+fn link(trip: &TripType) -> String {
+    use urlencoding::encode;
+    format!(
+        "/search?from={}&to={}&from_name={}&to_name={}&trip_type_id={}",
+        encode(&trip.from_stop.id),
+        encode(&trip.to_stop.id),
+        encode(&trip.from_stop.name),
+        encode(&trip.to_stop.name),
+        encode(&trip.id)
+    )
+}
+
+#[component]
+pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoView {
+    let app = expect_context::<AppDataSignal>();
+    let href = link(&trip_type);
+    let from = trip_type.from_stop;
+    let to = trip_type.to_stop;
+    let short = |name: &str| name.split(',').next().unwrap_or_default().to_owned();
+    let route = format!("{} → {}", short(&from.name), short(&to.name));
+    let id = trip_type.id;
+    let name = trip_type.name;
+    let icon = trip_type.icon;
+    let minimum = app.data.with_untracked(|d| d.min_transfer_minutes);
+    let index = Memo::new(move |_| {
+        app.data.with(|d| {
+            (
+                d.trip_types.iter().position(|t| t.id == id),
+                d.trip_types.len(),
+            )
+        })
+    });
+    let shift = move |step| {
+        let (Some(i), len) = index.get_untracked() else {
+            return;
+        };
+        if let Some(j) = i.checked_add_signed(step).filter(|&j| j < len) {
+            app.data.update(|d| d.trip_types.swap(i, j));
+        }
+    };
+    let confirm = RwSignal::new(false);
+    let remove = move |_| {
+        if let (Some(i), len) = index.get_untracked() {
+            if len == 1 {
+                editing.set(false);
+            }
+            app.data.update(|d| {
+                d.trip_types.remove(i);
+            });
+        }
+    };
+    let title = format!("{} → {}", from.name, to.name);
+    let up = format!("Flytt {name} opp");
+    let down = format!("Flytt {name} ned");
+    let delete = format!("Fjern {name} frå favorittane");
+    let edit = move || editing.get();
 
     view! {
-        <div class="trip-type-card">
-            <div
-                class="trip-type-main"
-                on:click=move |_| on_search.run(tt_for_search.clone())
-            >
-                <span class="trip-type-icon">{icon.clone()}</span>
-                <div class="trip-type-info">
-                    <span class="trip-type-name">{name.clone()}</span>
-                    <span class="trip-type-route">{route.clone()}</span>
+        <div class="fav-card" class:editing=edit>
+            <a class="fav-tap" href=move || (!edit()).then(||href.clone()) title=title>
+                <FavouriteIcon name=icon />
+                <span class="fav-label">
+                    <strong>{name}</strong>
+                    <span>{route}</span>
+                </span>
+                <NextDeparture from=from.id to=to.id minimum=minimum />
+            </a>
+            <Show when=edit>
+                <div class="edit-controls">
+                    <Show when=move || confirm.get() fallback={
+                        let (up,down,delete)=(up.clone(),down.clone(),delete.clone());
+                        move || view! {
+                            <button disabled=move || index.get().0 == Some(0) aria-label=up.clone()
+                                on:click=move |_| shift(-1)><Icon name="up" /></button>
+                            <button disabled=move || index.with(|(i,n)| i.is_none_or(|i|i+1>=*n)) aria-label=down.clone()
+                                on:click=move |_| shift(1)><Icon name="down" /></button>
+                            <button aria-label=delete.clone() on:click=move |_| confirm.set(true)><Icon name="remove" /></button>
+                        }
+                    }>
+                        <button class="danger" on:click=remove>"Fjern"</button>
+                        <button on:click=move |_| confirm.set(false)>"Avbryt"</button>
+                    </Show>
                 </div>
-            </div>
-            <button
-                class="trip-type-delete"
-                on:click=move |_| on_delete.run(id.clone())
-                title="Slett"
-            >
-                "×"
-            </button>
+            </Show>
         </div>
     }
 }

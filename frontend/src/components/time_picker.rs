@@ -6,9 +6,7 @@ use crate::storage::AppDataSignal;
 
 /// Returns the selected ISO-8601 datetime string, or None for "now".
 #[component]
-pub fn TimePicker(
-    selected_time: RwSignal<Option<String>>,
-) -> impl IntoView {
+pub fn TimePicker(selected_time: RwSignal<Option<String>>) -> impl IntoView {
     let app_data = expect_context::<AppDataSignal>();
     let active_period = RwSignal::new(Option::<String>::None);
     let show_adjust = RwSignal::new(false);
@@ -30,10 +28,10 @@ pub fn TimePicker(
         // Clear period highlight if time drifts outside the active period
         if let Some(pid) = active_period.get_untracked() {
             let periods = app_data.data.get_untracked().time_periods;
-            if let Some(p) = periods.iter().find(|p| p.id == pid) {
-                if !time_in_period(&val, p) {
-                    active_period.set(None);
-                }
+            if let Some(p) = periods.iter().find(|p| p.id == pid)
+                && !time_in_period(&val, p)
+            {
+                active_period.set(None);
             }
         }
     };
@@ -47,7 +45,7 @@ pub fn TimePicker(
                     class:active=move || selected_time.get().is_none()
                     on:click=select_now
                 >
-                    "⏱️ Nå"
+                    "⏱️ No"
                 </button>
                 {move || {
                     let periods = app_data.data.get().time_periods;
@@ -56,7 +54,11 @@ pub fn TimePicker(
                         let pid2 = p.id.clone();
                         let start = p.start.clone();
                         let icon = p.icon.clone();
-                        let name = p.name.clone();
+                        let name = match p.name.as_str() {
+                            "Morgen" => "Morgon".to_owned(),
+                            "Fra jobb" => "Frå jobb".to_owned(),
+                            _ => p.name.clone(),
+                        };
                         view! {
                             <button
                                 class="period-chip"
@@ -80,26 +82,21 @@ pub fn TimePicker(
                 <div class="time-adjust">
                     <input
                         type="time"
-                        class="time-input"
+                        class="time-input" aria-label="Avgangstid"
                         prop:value=time_value
                         on:input=on_time_input
                     />
                     {move || {
-                        if let Some(pid) = active_period.get() {
-                            let periods = app_data.data.get().time_periods;
-                            if let Some(p) = periods.iter().find(|p| p.id == pid) {
-                                let range = format!("{} – {}", p.start, p.end);
-                                return view! {
-                                    <span class="period-range">{range}</span>
-                                }.into_any();
-                            }
-                        }
-                        view! {}.into_any()
+                        let pid = active_period.get()?;
+                        let periods = app_data.data.get().time_periods;
+                        let period = periods.iter().find(|p| p.id == pid)?;
+                        let range = format!("{} – {}", period.start, period.end);
+                        Some(view! { <span class="period-range">{range}</span> })
                     }}
                     <button
                         class="time-clear"
                         on:click=select_now
-                        title="Bruk nåtid"
+                        title="Bruk noverande tid"
                     >
                         "✕"
                     </button>
@@ -111,11 +108,7 @@ pub fn TimePicker(
 
 fn current_hhmm() -> String {
     let date = js_sys::Date::new_0();
-    format!(
-        "{:02}:{:02}",
-        date.get_hours(),
-        date.get_minutes()
-    )
+    format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
 }
 
 fn hhmm_to_iso(hhmm: &str) -> String {
@@ -141,9 +134,8 @@ fn hhmm_to_iso(hhmm: &str) -> String {
 
     let (y, m, d) = if chosen_mins < now_mins {
         // Use tomorrow
-        let tomorrow = js_sys::Date::new_with_year_month_day(
-            year, date.get_month() as i32, day as i32 + 1,
-        );
+        let tomorrow =
+            js_sys::Date::new_with_year_month_day(year, date.get_month() as i32, day as i32 + 1);
         (
             tomorrow.get_full_year(),
             tomorrow.get_month() + 1,

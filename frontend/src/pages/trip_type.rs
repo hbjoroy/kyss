@@ -1,3 +1,4 @@
+use crate::components::icon::IconPicker;
 use kyss_shared::Stop;
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
@@ -16,45 +17,42 @@ pub fn TripTypeNewPage() -> impl IntoView {
     let from_stop = RwSignal::new(Option::<Stop>::None);
     let to_stop = RwSignal::new(Option::<Stop>::None);
 
-    let icons = ["🚌", "🏢", "🏠", "👫", "🚶", "🎉", "🛒", "🏋️"];
-
     let save = move |_| {
-        let n = name.get();
+        let n = name.get().trim().to_owned();
         let from = from_stop.get();
         let to = to_stop.get();
-        if let (Some(from), Some(to)) = (from, to) {
-            if !n.is_empty() {
-                let tt = kyss_shared::TripType {
-                    id: format!("tt-{}", js_sys::Date::now() as u64),
-                    name: n, icon: icon.get(),
-                    from_stop: from, to_stop: to,
-                    line_preferences: vec![],
-                };
-                app_data.data.update(|d| { d.trip_types.push(tt); });
-                navigate("/", Default::default());
-            }
+        if let (Some(from), Some(to)) = (from, to)
+            && !n.is_empty()
+        {
+            let tt = kyss_shared::TripType {
+                id: format!("tt-{}", js_sys::Date::now() as u64),
+                name: n,
+                icon: icon.get(),
+                from_stop: from,
+                to_stop: to,
+                line_preferences: vec![],
+            };
+            app_data.data.update(|d| {
+                d.trip_types.push(tt);
+            });
+            navigate("/", Default::default());
         }
     };
 
     let from_display = RwSignal::new(String::new());
     let to_display = RwSignal::new(String::new());
 
-    let on_from = Callback::new(move |stop: Stop| {
-        from_display.set(stop.name.clone());
-        from_stop.set(Some(stop));
-    });
-    let on_to = Callback::new(move |stop: Stop| {
-        to_display.set(stop.name.clone());
-        to_stop.set(Some(stop));
-    });
+    let invalid = move || {
+        name.get().trim().is_empty() || from_stop.get().is_none() || to_stop.get().is_none()
+    };
 
     view! {
         <div class="trip-type-page">
-            <h2>"Ny reisetype"</h2>
+            <h2>"Ny favoritt"</h2>
             <div class="form-group">
-                <label>"Navn"</label>
+                <label for="name">"Namn"</label>
                 <input
-                    type="text"
+                    id="name" type="text"
                     placeholder="F.eks. 'Til jobb'"
                     prop:value=name
                     on:input=move |ev| {
@@ -66,26 +64,12 @@ pub fn TripTypeNewPage() -> impl IntoView {
             </div>
             <div class="form-group">
                 <label>"Ikon"</label>
-                <div class="icon-picker">
-                    {icons.into_iter().map(|i| {
-                        let i_str = i.to_string();
-                        let i_val = i_str.clone();
-                        view! {
-                            <button
-                                class="icon-btn"
-                                class:selected=move || icon.get() == i_str
-                                on:click=move |_| icon.set(i_val.clone())
-                            >
-                                {i}
-                            </button>
-                        }
-                    }).collect_view()}
-                </div>
+                <IconPicker icon=icon />
             </div>
-            <StopSearch label="Fra" on_select=on_from display_value=from_display />
-            <StopSearch label="Til" on_select=on_to display_value=to_display />
+            <StopSearch label="Frå" selection=from_stop display_value=from_display />
+            <StopSearch label="Til" selection=to_stop display_value=to_display />
             <div class="form-actions">
-                <button class="btn btn-primary" on:click=save>"Lagre"</button>
+                <button class="btn btn-primary" disabled=invalid on:click=save>"Lagre"</button>
                 <a href="/" class="btn btn-secondary">"Avbryt"</a>
             </div>
         </div>
@@ -96,8 +80,8 @@ pub fn TripTypeNewPage() -> impl IntoView {
 pub fn TripTypeEditPage() -> impl IntoView {
     view! {
         <div class="trip-type-page">
-            <h2>"Rediger reisetype"</h2>
-            <p>"Kommer snart..."</p>
+            <h2>"Rediger favoritt"</h2>
+            <p>"Kjem snart …"</p>
             <a href="/" class="btn btn-secondary">"Tilbake"</a>
         </div>
     }

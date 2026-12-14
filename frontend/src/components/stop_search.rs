@@ -10,7 +10,7 @@ const API_BASE: &str = "/api";
 #[component]
 pub fn StopSearch(
     #[prop(into)] label: String,
-    on_select: Callback<Stop>,
+    selection: RwSignal<Option<Stop>>,
     display_value: RwSignal<String>,
     /// The stop currently selected in the opposite field (to filter recents)
     #[prop(optional)]
@@ -21,7 +21,7 @@ pub fn StopSearch(
     let show_suggestions = RwSignal::new(false);
     let show_recents = RwSignal::new(false);
     let debounce_handle = RwSignal::new(Option::<i32>::None);
-    let selected = RwSignal::new(false);
+
     let has_typed = RwSignal::new(false);
     let app_data = expect_context::<AppDataSignal>();
 
@@ -30,15 +30,13 @@ pub fn StopSearch(
         let input: web_sys::HtmlInputElement = target.dyn_into().unwrap();
         let val = input.value();
         input_value.set(val.clone());
-        selected.set(false);
+        selection.set(None);
         has_typed.set(true);
         show_recents.set(false);
 
         // Cancel previous debounce
         if let Some(handle) = debounce_handle.get_untracked() {
-            web_sys::window()
-                .unwrap()
-                .clear_timeout_with_handle(handle);
+            web_sys::window().unwrap().clear_timeout_with_handle(handle);
         }
 
         if val.len() < 2 {
@@ -52,7 +50,11 @@ pub fn StopSearch(
             let val = val.clone();
             let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
                 spawn_local(async move {
-                    match fetch_stops(&val).await {
+                    let response = fetch_stops(&val).await;
+                    if input_value.try_get_untracked().as_ref() != Some(&val) {
+                        return;
+                    }
+                    match response {
                         Ok(stops) => {
                             suggestions.set(stops);
                             show_suggestions.set(true);
@@ -77,7 +79,7 @@ pub fn StopSearch(
     };
 
     let on_focus = move |_| {
-        if selected.get() {
+        if selection.get_untracked().is_some() {
             return;
         }
         let current_val = input_value.get_untracked();
@@ -94,8 +96,8 @@ pub fn StopSearch(
     let on_blur = move |_| {
         // Small delay to allow mousedown on items to fire first
         let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-            show_recents.set(false);
-            show_suggestions.set(false);
+            show_recents.try_set(false);
+            show_suggestions.try_set(false);
         });
         let _ = web_sys::window()
             .unwrap()
@@ -110,34 +112,31 @@ pub fn StopSearch(
         input_value.set(stop.name.clone());
         show_suggestions.set(false);
         show_recents.set(false);
-        selected.set(true);
+        selection.set(Some(stop));
         has_typed.set(false);
-        on_select.run(stop);
     };
 
     // Filtered recents: exclude the stop selected in the opposite field
     let filtered_recents = move || {
         let recents = app_data.data.get().recent_stops;
-        let exclude_id = opposite_stop
-            .and_then(|sig| sig.get())
-            .map(|s| s.id);
+        let exclude_id = opposite_stop.and_then(|sig| sig.get()).map(|s| s.id);
         recents
             .into_iter()
-            .filter(|s| exclude_id.as_ref().map_or(true, |eid| &s.id != eid))
+            .filter(|s| exclude_id.as_ref() != Some(&s.id))
             .collect::<Vec<_>>()
     };
 
     view! {
         <div class="stop-search">
-            <label>{label}</label>
+            <label for=label.clone()>{label.clone()}</label>
             <input
                 type="text"
-                class="stop-input"
+                id=label class="stop-input"
                 prop:value=input_value
                 on:input=on_input
                 on:focus=on_focus
                 on:blur=on_blur
-                placeholder="Søk etter holdeplass..."
+                placeholder="Søk etter stoppestad …"
                 autocomplete="off"
             />
             <Show when=move || show_recents.get() && !filtered_recents().is_empty()>
@@ -146,7 +145,6 @@ pub fn StopSearch(
                         filtered_recents().into_iter().map(|stop| {
                             let name = stop.name.clone();
                             let stop_clone = stop.clone();
-                            let select_stop = select_stop.clone();
                             view! {
                                 <li
                                     class="suggestion-item suggestion-item--recent"
@@ -168,7 +166,6 @@ pub fn StopSearch(
                         suggestions.get().into_iter().map(|stop| {
                             let name = stop.name.clone();
                             let stop_clone = stop.clone();
-                            let select_stop = select_stop.clone();
                             view! {
                                 <li
                                     class="suggestion-item"
@@ -205,8 +202,7 @@ async fn fetch_stops(query: &str) -> Result<Vec<Stop>, String> {
         .await
         .map_err(|e| format!("{:?}", e))?;
 
-    let stops: Vec<Stop> =
-        serde_wasm_bindgen::from_value(json).map_err(|e| format!("{:?}", e))?;
+    let stops: Vec<Stop> = serde_wasm_bindgen::from_value(json).map_err(|e| format!("{:?}", e))?;
 
     Ok(stops)
 }

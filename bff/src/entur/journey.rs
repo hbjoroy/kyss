@@ -1,12 +1,12 @@
 use super::{EnturClient, ET_CLIENT_NAME};
-use kyss_shared::{IntermediateStop, JourneyResult, Leg, LineSummary, TransportMode, TripPattern};
+use kyss_shared::{Boarding, IntermediateStop, JourneyRequest, JourneyResult, Leg, LineSummary, TransportMode, TripPattern};
 use serde::{Deserialize, Serialize};
 
 const JOURNEY_PLANNER_URL: &str = "https://api.entur.io/journey-planner/v3/graphql";
 
 /// GraphQL query for trip planning
 const TRIP_QUERY: &str = r#"
-query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatterns: Int, $transferSlack: Int) {
+query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatterns: Int, $transferSlack: Int, $geometry: Boolean!) {
   trip(
     from: $from
     to: $to
@@ -20,6 +20,8 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
       duration
       legs {
         mode
+        serviceDate @include(if: $geometry)
+        pointsOnLink @include(if: $geometry) { points }
         fromPlace {
           name
           latitude
@@ -43,12 +45,17 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
           id
         }
         fromEstimatedCall {
+          expectedArrivalTime @include(if: $geometry)
+          stopPositionInPattern @include(if: $geometry)
+          realtime @include(if: $geometry)
           destinationDisplay {
             frontText
           }
         }
         intermediateEstimatedCalls {
           quay {
+            latitude @include(if: $geometry)
+            longitude @include(if: $geometry)
             stopPlace {
               name
             }
@@ -80,6 +87,7 @@ struct TripVariables {
     num_trip_patterns: Option<u32>,
     #[serde(rename = "transferSlack", skip_serializing_if = "Option::is_none")]
     transfer_slack: Option<u32>,
+    geometry: bool,
 }
 
 #[derive(Serialize)]
@@ -124,6 +132,8 @@ struct RawTripPattern {
 #[serde(rename_all = "camelCase")]
 struct RawLeg {
     mode: String,
+    points_on_link: Option<RawPath>,
+    service_date: Option<String>,
     from_place: RawPlace,
     to_place: RawPlace,
     expected_start_time: String,
@@ -139,7 +149,15 @@ struct RawLeg {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawEstimatedCall {
+    stop_position_in_pattern: Option<usize>,
+    expected_arrival_time: Option<String>,
+    realtime: Option<bool>,
     destination_display: Option<RawDestination>,
+}
+
+#[derive(Deserialize)]
+struct RawPath {
+    points: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +199,8 @@ struct RawIntermediateCall {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawQuay {
+    latitude: Option<f64>,
+    longitude: Option<f64>,
     stop_place: RawStopPlace,
 }
 
@@ -204,22 +224,16 @@ fn parse_mode(s: &str) -> TransportMode {
 }
 
 impl EnturClient {
-    pub async fn plan_journey(
-        &self,
-        from_id: &str,
-        to_id: &str,
-        date_time: Option<String>,
-        num_results: Option<u32>,
-        min_transfer_minutes: Option<u32>,
-    ) -> Result<JourneyResult, String> {
+    pub async fn plan_journey(&self, req: JourneyRequest) -> Result<JourneyResult, String> {
         let request = GraphQLRequest {
             query: TRIP_QUERY,
             variables: TripVariables {
-                from: LocationInput { place: from_id.to_string() },
-                to: LocationInput { place: to_id.to_string() },
-                date_time,
-                num_trip_patterns: num_results.or(Some(5)),
-                transfer_slack: min_transfer_minutes.map(|m| m * 60),
+                from: LocationInput { place: req.from },
+                to: LocationInput { place: req.to },
+                date_time: req.date_time,
+                num_trip_patterns: req.num_results.or(Some(5)),
+                transfer_slack: req.min_transfer_minutes.map(|m| m * 60),
+                geometry: req.include_geometry,
             },
         };
 
@@ -258,6 +272,7 @@ impl EnturClient {
                     .into_iter()
                     .map(|leg| Leg {
                         mode: parse_mode(&leg.mode),
+                        polyline: leg.points_on_link.and_then(|p| p.points),
                         from_name: leg.from_place.name,
                         to_name: leg.to_place.name,
                         from_lat: leg.from_place.latitude,
@@ -273,16 +288,29 @@ impl EnturClient {
                             public_code: l.public_code,
                             name: l.name,
                         }),
+                        boarding: leg.from_estimated_call.as_ref().and_then(|c| {
+                            Some(Boarding {
+                                index: c.stop_position_in_pattern?,
+                                expected_arrival: c.expected_arrival_time.clone(),
+                                realtime: c.realtime.unwrap_or(false),
+                                approach: None,
+                            })
+                        }),
                         destination: leg.from_estimated_call
                             .and_then(|ec| ec.destination_display)
                             .map(|d| d.front_text),
                         service_journey_id: leg.service_journey.map(|sj| sj.id),
+                        service_date: leg.service_date,
                         intermediate_stops: leg
                             .intermediate_estimated_calls
                             .unwrap_or_default()
                             .into_iter()
                             .map(|ic| IntermediateStop {
                                 name: ic.quay.stop_place.name,
+                                index: None,
+                                realtime: None,
+                                position: ic.quay.longitude.zip(ic.quay.latitude)
+                                    .map(|(lon, lat)| [lon, lat]),
                                 aimed_arrival: ic.aimed_arrival_time,
                                 expected_arrival: ic.expected_arrival_time,
                                 aimed_departure: ic.aimed_departure_time,
