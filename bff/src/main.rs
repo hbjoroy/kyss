@@ -27,13 +27,15 @@ async fn main() {
 
     let api_routes = routes::api_router(entur_client);
 
-    let index_path = format!("{}/index.html", &dist_dir);
-    let frontend = ServeDir::new(&dist_dir)
-        .not_found_service(ServeFile::new(index_path));
+    let index = ServeFile::new(format!("{dist_dir}/index.html"));
+    let frontend = ServeDir::new(&dist_dir).not_found_service(index.clone());
 
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .nest("/api", api_routes)
+        // Direct links to the client router should also succeed on a fresh page load.
+        .route_service("/search", index.clone())
+        .route_service("/trip-type/{id}", index)
         .fallback_service(frontend)
         .layer(cors);
 
