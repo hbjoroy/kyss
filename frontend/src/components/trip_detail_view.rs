@@ -18,6 +18,12 @@ pub fn TripDetailView(pattern: TripPattern) -> impl IntoView {
     let duration = duration(pattern.duration);
     let start = format_time(&pattern.start_time);
     let end = format_time(&pattern.end_time);
+    let key = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" {
+            signal.0.set(None);
+        }
+    });
+    on_cleanup(move || key.remove());
     let summary = format!("{start} → {end} · {duration}");
 
     view! {

@@ -18,6 +18,7 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
         selected: RwSignal::new(None),
     };
     provide_context(map);
+    let folded = RwSignal::new(false);
     let legs_signal = RwSignal::new(pattern.legs);
 
     let sj_ids: Vec<_> = legs_signal.with_untracked(|legs| {
@@ -52,10 +53,19 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
 
     view! {
         <div class="route-detail">
-            <div class="route-legs">
+            <div class="route-sheet" class:folded=move || folded.get()>
+                {fullscreen.then(|| view!{
+                    <button class="sheet-toggle" aria-expanded=move || (!folded.get()).to_string()
+                        on:click=move |_| folded.update(|v| *v = !*v)>
+                        <crate::components::icon::Icon name="chevron" />
+                        {move || if folded.get() { "Vis reiseplan" } else { "Skjul reiseplan" }}
+                    </button>
+                })}
+                <div class="route-legs">
                 {move || legs_signal.get().into_iter()
                     .map(|leg| view! { <LegTimeline leg=leg now=now_signal /> })
                     .collect_view()}
+                </div>
             </div>
             {move || {
                 if paused() {

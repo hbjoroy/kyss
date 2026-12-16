@@ -196,7 +196,7 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
                         <button class="text-button" on:click=move |_| full_trip.0.set(Some(pattern.get_value()))>
                             "Vis heile reisa"
                         </button>
-                        <span>"Trykk på eit stopp"</span>
+                        <span>"Bruk to fingrar på kartet"</span>
                     </div>
                     <RouteDetailView pattern=pattern.get_value() />
                 </div>

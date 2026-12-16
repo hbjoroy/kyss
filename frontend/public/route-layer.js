@@ -78,7 +78,6 @@ function routeStyle(data) {
             approach: {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
             route: {type: 'geojson', data, tolerance: 0.2}
         },
-        terrain: {source: 'dem', exaggeration: 1.2},
         layers: [
             {id: 'land', type: 'background', paint: {'background-color': '#ebeee7'}},
             base('forest', 'fill', 'landcover', {'fill-color': '#bedcc6', 'fill-opacity': .72}),
@@ -97,7 +96,7 @@ function routeStyle(data) {
                 'fill-extrusion-color': '#d4d9de',
                 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
                 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5],
-                'fill-extrusion-opacity': .85
+                'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13.7, 0, 14.6, .85]
             }), minzoom: 13, filter: ['!=', ['get', 'hide_3d'], true]},
             {...line('approach-halo', {'line-color':'#fff', 'line-width': 6}), source: 'approach'},
             {...line('approach-path', {'line-color':'#00816e', 'line-width': 3.5}), source: 'approach'},
@@ -117,7 +116,12 @@ function routeStyle(data) {
     };
 }
 
-function camera(lib, data, container, vehicles = []) {
+// A dead band prevents a jittery pinch near street scale toggling 3D repeatedly.
+export function tilted(zoom, wasTilted) {
+    return zoom >= (wasTilted ? 13.7 : 14.6);
+}
+
+function camera(lib, data, container, padding, vehicles = []) {
     const bounds = new lib.LngLatBounds();
     for (const item of data.features) {
         if (item.geometry.type === 'LineString') {
@@ -127,9 +131,11 @@ function camera(lib, data, container, vehicles = []) {
     for (const point of vehicles) bounds.extend(point);
     const nw = lib.MercatorCoordinate.fromLngLat(bounds.getNorthWest());
     const se = lib.MercatorCoordinate.fromLngLat(bounds.getSouthEast());
-    const scale = Math.min((container.clientWidth - 44) / (se.x - nw.x),
-        (container.clientHeight - 64) / (se.y - nw.y));
-    return {center: bounds.getCenter(), zoom: Math.min(16, Math.log2(scale / 512)), pitch: 40};
+    const width = Math.max(40, container.clientWidth - 108);
+    const height = Math.max(40, container.clientHeight - padding.top - padding.bottom - 36);
+    const scale = Math.min(width / (se.x - nw.x), height / (se.y - nw.y));
+    // Keep an overview flat, including short services between close stops.
+    return {center: bounds.getCenter(), zoom: Math.min(14.5, Math.log2(scale / 512)), pitch: 0, padding};
 }
 
 export async function drawRoute(host, legs, signal) {
@@ -137,7 +143,12 @@ export async function drawRoute(host, legs, signal) {
     const lib = await loadMapLibre();
     if (signal.aborted) return;
     host.innerHTML = `
-        <div class="route-canvas" aria-hidden="true"></div>
+        <div class="route-canvas"></div>
+        <div class="map-zoom">
+            <button type="button" aria-label="Zoom inn">+</button>
+            <output aria-label="Kartvisning">2D</output>
+            <button type="button" aria-label="Zoom ut">−</button>
+        </div>
         <button type="button" class="route-overview" hidden>Heile ruta</button>
         <details class="map-credits">
             <summary aria-label="Kartkjelder" title="Kartkjelder">i</summary>
@@ -151,10 +162,47 @@ export async function drawRoute(host, legs, signal) {
     host.setAttribute('data-active', '');
     const container = host.querySelector('.route-canvas');
     const overview = host.querySelector('.route-overview');
+    const full = !!host.closest('.trip-detail-content');
+    const sheet = host.parentElement.querySelector('.route-sheet');
+    const mode = host.querySelector('.map-zoom output');
+    const padding = () => {
+        if (!full) return {top: 48, bottom: 74, left: 0, right: 0};
+        const height = container.clientHeight;
+        const dock = Math.max(0, Math.min(height * .52,
+            Math.round(container.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top)));
+        host.style.setProperty('--dock', dock + 'px');
+        return {top: 62, bottom: dock + 40, left: 0, right: 0};
+    };
     const map = new lib.Map({
-        container, style: routeStyle(data), ...camera(lib, data, container),
-        interactive: false, attributionControl: false, renderWorldCopies: false,
+        container, style: routeStyle(data), ...camera(lib, data, container, padding()),
+        interactive: true, cooperativeGestures: !full, touchPitch: false, dragRotate: false,
+        maxZoom: 18, maxPitch: 54, attributionControl: false, renderWorldCopies: false,
+        locale: {
+            'Map.Title': 'Rutekart',
+            'CooperativeGesturesHandler.MobileHelpText': 'Bruk to fingrar for å flytte kartet',
+            'CooperativeGesturesHandler.MacHelpText': 'Hald ⌘ og rull for å zoome',
+            'CooperativeGesturesHandler.WindowsHelpText': 'Hald Ctrl og rull for å zoome'
+        },
         pixelRatio: Math.min(devicePixelRatio, 1.5), maxTileCacheSize: 36, fadeDuration: 0
+    });
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
+    let in3d = false;
+    function perspective(next, animate) {
+        if (next !== in3d) {
+            in3d = next;
+            mode.value = next ? '3D' : '2D';
+            map.setTerrain(next ? {source: 'dem', exaggeration: 1.15} : null);
+        }
+        const pitch = next ? 48 : 0;
+        if (Math.abs(map.getPitch() - pitch) > .1) {
+            map.easeTo({pitch, duration: animate ? duration : 0});
+        }
+    }
+    // Apply once the gesture settles, so pitch changes never interrupt a pinch.
+    map.on('zoomend', () => {
+        if (!signal.aborted && !overview.hidden) perspective(tilted(map.getZoom(), in3d), true);
     });
     let positions = [];
     let following = null;
@@ -165,8 +213,11 @@ export async function drawRoute(host, legs, signal) {
         }
     }
     let wholeRoute = data;
-    const fitRoute = () => map.jumpTo({...camera(lib, wholeRoute, container, positions.map(p => p.point)),
-        bearing: 0, elevation: 0});
+    const fitRoute = () => {
+        if (in3d) perspective(false, false);
+        map.jumpTo({...camera(lib, wholeRoute, container, padding(), positions.map(p => p.point)),
+            bearing: 0, elevation: 0});
+    };
     const focus = new lib.Marker({element: document.createElement('div')});
     focus.getElement().classList.add('map-focus');
     focus.getElement().setAttribute('aria-hidden', 'true');
@@ -174,15 +225,35 @@ export async function drawRoute(host, legs, signal) {
     const viewStop = center => {
         // Do not fly across the city and load intermediate tiles on each tap.
         // The initial low-resolution DEM may be refined after zooming in.
-        map.jumpTo({center, pitch: 54, zoom: 16.35, bearing: -22,
+        perspective(true, false);
+        map.jumpTo({center, pitch: 48, zoom: 16.35, bearing: 0,
             elevation: map.queryTerrainElevation(center) ?? 0});
     };
+    function manual() {
+        follow(null);
+        overview.hidden = false;
+        if (host.dataset.selected) {
+            delete host.dataset.selected;
+            focus.remove();
+            host.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+    }
+    map.on('movestart', event => { if (event.originalEvent) manual(); });
+    for (const [i, button] of host.querySelectorAll('.map-zoom button').entries()) {
+        button.addEventListener('click', () => {
+            manual();
+            map.zoomTo(map.getZoom() + (i ? -1 : 1), {duration: Math.min(210, duration)});
+        }, {signal});
+    }
     host.parentElement.addEventListener('click', event => {
         const stop = event.target.closest('button[data-point]');
         if (!stop) return;
         if (host.dataset.selected === stop.dataset.point) {
             overview.click();
             return;
+        }
+        if (!full && host.getBoundingClientRect().top < -60) {
+            host.scrollIntoView({block: 'center', behavior: duration ? 'smooth' : 'instant'});
         }
         follow(null);
         const center = stop.dataset.point.split(',').map(Number);
@@ -206,8 +277,10 @@ export async function drawRoute(host, legs, signal) {
     const resize = new ResizeObserver(() => {
         map.resize();
         if (overview.hidden) fitRoute();
+        else map.setPadding(padding());
     });
     resize.observe(container);
+    if (full) resize.observe(sheet);
     signal.addEventListener('abort', () => resize.disconnect(), {once: true});
 
     await new Promise((resolve, reject) => {
@@ -244,7 +317,8 @@ export async function drawRoute(host, legs, signal) {
             });
         } else if (overview.hidden && (hadPositions !== !!positions.length || positions.some(p => {
             const {x, y} = map.project(p.point);
-            return x < 18 || y < 18 || x > container.clientWidth - 18 || y > container.clientHeight - 40;
+            const pad = map.getPadding();
+            return x < 18 || y < pad.top || x > container.clientWidth - 18 || y > container.clientHeight - pad.bottom;
         }))) {
             fitRoute();
         }
