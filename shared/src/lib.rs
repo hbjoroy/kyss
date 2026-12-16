@@ -51,6 +51,9 @@ pub struct JourneyRequest {
     /// Only full journey searches on map-capable clients need the shape.
     #[serde(default)]
     pub include_geometry: bool,
+    /// Only an explicit search activates road reports. Independent of WebGL.
+    #[serde(default)]
+    pub include_traffic: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,9 +102,44 @@ pub struct Leg {
     pub service_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boarding: Option<Boarding>,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<Notice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roads: Vec<RoadReport>,
     /// Intermediate stops with times (transit legs only)
     #[serde(default)]
     pub intermediate_stops: Vec<IntermediateStop>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    pub published: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RoadReport {
+    pub location: String,
+    pub description: String,
+}
+
+/// Only calls serving the requested destination after this particular visit.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BoardCall {
+    pub journey: String,
+    pub date: String,
+    pub index: usize,
+    pub line: String,
+    pub headsign: String,
+    pub platform: Option<String>,
+    pub planned: String,
+    pub expected: String,
+    pub arrival: Option<String>,
+    pub cancelled: bool,
+    pub realtime: bool,
+    pub notices: Vec<Notice>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,6 +163,8 @@ pub struct Boarding {
 /// An intermediate stop along a transit leg with arrival/departure times.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct IntermediateStop {
+    #[serde(default)]
+    pub cancelled: bool,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<usize>,
@@ -147,6 +187,8 @@ pub struct IntermediateStop {
 /// Contains updated estimated calls for all stops on the journey.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServiceJourneyRealtime {
+    #[serde(default)]
+    pub notices: Vec<Notice>,
     pub estimated_calls: Vec<IntermediateStop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approach: Option<Vec<String>>,

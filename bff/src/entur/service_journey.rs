@@ -1,4 +1,7 @@
-use super::{ET_CLIENT_NAME, EnturClient};
+use super::{
+    ET_CLIENT_NAME, EnturClient,
+    notices::{self, Situation},
+};
 use kyss_shared::{IntermediateStop, ServiceJourneyRealtime};
 use serde::{Deserialize, Serialize};
 
@@ -7,6 +10,7 @@ const JOURNEY_PLANNER_URL: &str = "https://api.entur.io/journey-planner/v3/graph
 const SERVICE_JOURNEY_QUERY: &str = r#"
 query ServiceJourney($id: String!, $date: Date, $approach: Boolean!) {
   serviceJourney(id: $id) {
+    situations { ...bulletin }
     journeyPattern @include(if: $approach) {
       stopToStopGeometries {
         fromQuay { id }
@@ -15,6 +19,7 @@ query ServiceJourney($id: String!, $date: Date, $approach: Boolean!) {
       }
     }
     estimatedCalls(date: $date) {
+      cancellation
       stopPositionInPattern
       realtime
       quay {
@@ -34,7 +39,7 @@ query ServiceJourney($id: String!, $date: Date, $approach: Boolean!) {
 
 #[derive(Serialize)]
 struct GraphQLRequest {
-    query: &'static str,
+    query: String,
     variables: ServiceJourneyVars,
 }
 
@@ -65,6 +70,8 @@ struct SJData {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawServiceJourney {
+    #[serde(default)]
+    situations: Vec<Situation>,
     journey_pattern: Option<Pattern>,
     estimated_calls: Vec<RawEstimatedCall>,
 }
@@ -72,6 +79,7 @@ struct RawServiceJourney {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawEstimatedCall {
+    cancellation: Option<bool>,
     stop_position_in_pattern: Option<usize>,
     realtime: Option<bool>,
     quay: RawQuay,
@@ -169,7 +177,7 @@ impl EnturClient {
         boarding: Option<usize>,
     ) -> Result<ServiceJourneyRealtime, String> {
         let request = GraphQLRequest {
-            query: SERVICE_JOURNEY_QUERY,
+            query: format!("{SERVICE_JOURNEY_QUERY}{}", notices::FIELDS),
             variables: ServiceJourneyVars {
                 id: service_journey_id.to_string(),
                 date,
@@ -201,10 +209,24 @@ impl EnturClient {
         let sj = data.service_journey.ok_or("Service journey not found")?;
 
         let approach = boarding.and_then(|index| approach(&sj, index));
+        let info = notices::relevant(
+            sj.situations.iter(),
+            service_journey_id,
+            &date.map(|d| d.to_string()).unwrap_or_default(),
+            sj.estimated_calls
+                .first()
+                .and_then(|c| c.expected_departure_time.as_deref())
+                .unwrap_or_default(),
+            sj.estimated_calls
+                .last()
+                .and_then(|c| c.expected_arrival_time.as_deref())
+                .unwrap_or_default(),
+        );
         let estimated_calls = sj
             .estimated_calls
             .into_iter()
             .map(|ec| IntermediateStop {
+                cancelled: info.cancelled || ec.cancellation.unwrap_or(false),
                 name: ec.quay.stop_place.name,
                 index: ec.stop_position_in_pattern,
                 realtime: ec.realtime,
@@ -217,6 +239,7 @@ impl EnturClient {
             .collect();
 
         Ok(ServiceJourneyRealtime {
+            notices: info.messages,
             estimated_calls,
             approach,
         })

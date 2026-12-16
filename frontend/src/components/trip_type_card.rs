@@ -1,6 +1,6 @@
 use crate::app::Clock;
 use crate::components::icon::{FavouriteIcon, Icon};
-use crate::journey::{Connection, Departure, JourneyScope, fetch_journey};
+use crate::journey::{Connection, Departure, DepartureNote, JourneyScope, fetch_journey};
 use crate::storage::AppDataSignal;
 use gloo_timers::future::TimeoutFuture;
 use kyss_shared::TripType;
@@ -41,8 +41,8 @@ fn NextDeparture(from: String, to: String, minimum: u32) -> impl IntoView {
         preview.with(|state| {
             let now = clock.0.get();
             match state {
-                Preview::Loading => ("Hentar …".to_owned(), String::new(), None),
-                Preview::Unavailable => ("Prøv igjen".to_owned(), String::new(), None),
+                Preview::Loading => ("Hentar …".to_owned(), String::new(), None, None),
+                Preview::Unavailable => ("Prøv igjen".to_owned(), String::new(), None, None),
                 Preview::Ready(trips) => trips
                     .iter()
                     .find_map(|trip| {
@@ -51,19 +51,26 @@ fn NextDeparture(from: String, to: String, minimum: u32) -> impl IntoView {
                             Connection::Direct => None,
                             c => Some(c.label()),
                         };
-                        Some((trip.time.format("%H:%M").to_string(), left, change))
+                        let cancelled = trip.note == Some(DepartureNote::Cancelled);
+                        Some((
+                            trip.time.format("%H:%M").to_string(),
+                            if cancelled { String::new() } else { left },
+                            change,
+                            trip.note.clone(),
+                        ))
                     })
-                    .unwrap_or_else(|| ("Ingen treff".into(), String::new(), None)),
+                    .unwrap_or_else(|| ("Ingen treff".into(), String::new(), None, None)),
             }
         })
     });
     view! {
         <span class="next-departure">
             {move || {
-                let (time, left, change) = summary.get();
+                let (time, left, change,note) = summary.get();
                 view! {
                     <strong class:empty-time=left.is_empty()>{time}</strong>
-                    <span>{left}</span>
+                    {(!left.is_empty()).then(||view!{<span>{left}</span>})}
+                    {note.map(|n|view!{<small class:warning=n!=DepartureNote::Timetable>{n.label()}</small>})}
                     {change.map(|s|view! { <small>{s}</small> })}
                 }
             }}

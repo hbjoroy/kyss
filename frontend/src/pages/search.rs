@@ -65,7 +65,13 @@ pub fn SearchPage() -> impl IntoView {
     let from_display = RwSignal::new(initial_from_name);
     let to_display = RwSignal::new(initial_to_name);
 
-    let selected_time = RwSignal::new(Option::<String>::None);
+    let linked_time = query_map.get("date_time").filter(|s| {
+        !initial_from_id.is_empty()
+            && !initial_to_id.is_empty()
+            && chrono::DateTime::parse_from_rfc3339(s).is_ok()
+    });
+    let from_link = RwSignal::new(linked_time.is_some());
+    let selected_time = RwSignal::new(linked_time);
     let min_transfer = RwSignal::new(app_data.data.get_untracked().min_transfer_minutes);
 
     let state = RwSignal::new(Search::Editing);
@@ -164,6 +170,11 @@ pub fn SearchPage() -> impl IntoView {
                     <div class="row-heading search-title">
                         <h1>{heading}</h1>
                         <button class="text-button" disabled=loading on:click=move |_| {
+                            // The picker only supports now or the next occurrence of a time.
+                            if from_link.get_untracked() {
+                                selected_time.set(None);
+                                from_link.set(false);
+                            }
                             state.set(Search::Editing);
                             save_open.set(false);
                         }>"Endre søk"</button>
@@ -189,13 +200,23 @@ pub fn SearchPage() -> impl IntoView {
                         .unwrap_or_else(||"Neste avgangar".to_string())}</span>
                     <button class="text-button" disabled=loading on:click=move |_|do_search()>"Oppdater"</button>
                 </div>
+                <Show when=move || from_link.get() && selected_time.get()
+                    .as_deref().and_then(crate::journey::timestamp)
+                    .is_some_and(|ms| ms < js_sys::Date::now() as i64)>
+                    <p class="past-search">"Tidlegare avgangar med dei meldingane som er tilgjengelege no."</p>
+                </Show>
             </Show>
 
             {move || state.with(|s| match s {
                 Search::Editing => ().into_any(),
                 Search::Loading => view! { <p role="status" class="no-results">"Hentar avgangar …"</p> }.into_any(),
                 Search::Error(err) => view! { <p role="alert" class="error-message">{err.clone()}</p> }.into_any(),
-                Search::Results(result) => view! { <JourneyResults result=result.clone() /> }.into_any(),
+                Search::Results(result) => {
+                    let stops = if selected_time.get_untracked().is_none() {
+                        from_stop.get_untracked().zip(to_stop.get_untracked()).map(|(from,to)|(from.id,to.id))
+                    } else { None };
+                    view! { <JourneyResults result=result.clone() stops=stops /> }.into_any()
+                },
             })}
         </div>
     }

@@ -227,6 +227,7 @@ main { padding: 12px 17px; }
 }
 .next-departure strong { font-size: 1.15rem; letter-spacing: -.02em; color: var(--text); }
 .next-departure small, .next-departure .empty-time { color: var(--text-secondary); font-size: .8rem; }
+.next-departure .warning { color: var(--delayed); }
 .editing .next-departure, .editing .fav-icon { display: none; }
 .edit-controls { display: flex; gap: 2px; padding-right: 6px; }
 .edit-controls .danger { color: var(--error); }
@@ -532,6 +533,7 @@ main { padding: 12px 17px; }
 .route-labels > div + div { margin-top: 5px; }
 .route-labels span { flex: 0 0 35px; color: var(--text-secondary); font-weight: 400; }
 .departure-heading { margin: 7px 0 1px; font-size: .9rem; font-weight: 600; }
+.past-search { margin: 0 0 10px; font-size: .85rem; color: var(--text-secondary); }
 .save-form { margin-top: 12px; }
 
 /* On short or narrow screens the logo doubles as the back button.
@@ -602,6 +604,24 @@ main { padding: 12px 17px; }
     font-size: .84rem; color: var(--text-secondary); overflow-wrap: anywhere;
 }
 .trip-subtitle svg { margin-left: auto; flex: none; }
+.timetable { font-weight: 600; }
+.bulletin, .road-info {
+    background: #fff4dd; color: #713f05; border-radius: 12px;
+    padding: 10px 14px; font-size: .89rem; line-height: 1.4; overflow-wrap: anywhere;
+}
+.board-highlights .bulletin, .road-info { margin-bottom: 10px; }
+.trip-pattern .bulletin { margin: 0 10px 10px; }
+.bulletin > span, .bulletin > strong { display: block; }
+.bulletin.earlier { background: #dbf6ef; color: #005444; }
+.bulletin.cancelled { background: #ffedeb; color: #8b2520; }
+.road-info summary { cursor: pointer; font-weight: 650; }
+.road-info summary span { font-weight: 400; font-size: .83rem; }
+.road-info p { margin-top: 8px; }
+.is-cancelled .trip-summary:disabled { opacity: 1; color: var(--text-secondary); }
+.is-cancelled .journey-track { filter: grayscale(1); }
+.is-cancelled .trip-overview strong { text-decoration: line-through; }
+.is-cancelled .trip-notes > :first-child { color: var(--delayed); }
+.is-cancelled .trip-subtitle svg { display: none; }
 .trip-summary[aria-expanded=true] .trip-subtitle svg { transform: rotate(180deg); }
 @media (max-width: 420px) {
     .trip-summary { padding-inline: 12px; }

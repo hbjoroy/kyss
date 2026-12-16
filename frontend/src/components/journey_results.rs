@@ -1,28 +1,42 @@
 use crate::app::Clock;
 use crate::components::icon::Icon;
 use crate::components::route_detail::RouteDetailView;
+use crate::components::traffic::{Board, BoardHighlights, observe, road_reports, same_run};
 use crate::components::trip_detail_view::FullTripViewSignal;
 use crate::journey::{
-    Connection, Departure, Segment, duration, format_time, is_delayed, segments, transfer_summary,
+    Connection, Departure, Segment, duration, format_time, is_delayed, segments, timestamp,
+    transfer_summary,
 };
 use kyss_shared::{JourneyResult, Leg, TransportMode, TripPattern};
 use leptos::prelude::*;
 
 #[component]
-pub fn JourneyResults(result: JourneyResult) -> impl IntoView {
-    if result.trip_patterns.is_empty() {
-        return view! { <p class="no-results">"Ingen reiser funne. Prøv ei anna tid."</p> }
-            .into_any();
-    }
-
+pub fn JourneyResults(result: JourneyResult, stops: Option<(String, String)>) -> impl IntoView {
+    let (board, expired) = observe(stops);
+    let empty = result.trip_patterns.is_empty();
+    let roads = road_reports(&result.trip_patterns);
     view! {
+        <Show when=move || expired.get()>
+            <p class="bulletin">"Søket er over ein time gammalt. Trykk på «Oppdater» for å hente nye avgangar."</p>
+        </Show>
+        <BoardHighlights board=board trips=result.trip_patterns.clone() />
+        {roads}
+        {empty.then(||view!{<p class="no-results">"Ingen reiser funne. Prøv ei anna tid."</p>})}
         <div class="journey-results">
             {result.trip_patterns.into_iter().map(|pattern| view! {
-                <TripPatternCard pattern=pattern />
+                <TripPatternCard pattern=pattern board=board />
             }).collect_view()}
         </div>
     }
-    .into_any()
+}
+
+#[derive(PartialEq, Eq)]
+struct TripTimes {
+    start: String,
+    end: String,
+    duration: String,
+    delay: Option<String>,
+    schedule: bool,
 }
 
 fn line_label(leg: &Leg) -> String {
@@ -33,26 +47,11 @@ fn line_label(leg: &Leg) -> String {
 }
 
 #[component]
-fn TripPatternCard(pattern: TripPattern) -> impl IntoView {
+fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
     let clock = expect_context::<Clock>();
     let expanded = RwSignal::new(false);
     let full_trip = expect_context::<FullTripViewSignal>();
-    let start = format_time(&pattern.start_time);
-    let end = format_time(&pattern.end_time);
-    let duration = duration(pattern.duration);
     let connection = Connection::between(&pattern.legs);
-    let departure = Departure::from_trip(&pattern);
-    let left = Memo::new(move |_| {
-        departure
-            .as_ref()
-            .map(|d| d.relative(clock.0.get()).unwrap_or_else(|| "Gått".into()))
-    });
-    let delay = pattern.legs.first().and_then(|leg| {
-        let aimed = leg.aimed_start.as_deref()?;
-        is_delayed(Some(aimed), &leg.expected_start)
-            .then(|| format!("Planlagt {}", format_time(aimed)))
-    });
-    let next_day = pattern.end_time.get(..10) != pattern.start_time.get(..10);
     let track = segments(&pattern)
         .into_iter()
         .map(|segment| {
@@ -82,28 +81,116 @@ fn TripPatternCard(pattern: TripPattern) -> impl IntoView {
         Connection::Walk => "Gange".into(),
     };
     let pattern = StoredValue::new(pattern);
+    let live = Memo::new(move |_| {
+        pattern.with_value(|p| {
+            let leg = p.legs.first()?;
+            (p.legs.len() == 1)
+                .then(|| board.with(|calls| calls.iter().find(|c| same_run(c, leg)).cloned()))
+                .flatten()
+        })
+    });
+    let is_cancelled = Memo::new(move |_| {
+        pattern.with_value(|p| p.legs.iter().any(|l| l.cancelled))
+            || live.with(|c| c.as_ref().is_some_and(|c| c.cancelled))
+    });
+    // Keep an expanded map mounted while only the prediction changes.
+    let cancelled = move || is_cancelled.get();
+    let times = Memo::new(move |_| {
+        pattern.with_value(|p| {
+            let c = live.get().filter(|c| c.realtime && !c.cancelled);
+            let first = p.legs.first();
+            let start = c.as_ref().map_or(&p.start_time, |c| &c.expected);
+            let end = c
+                .as_ref()
+                .and_then(|c| c.arrival.as_ref())
+                .unwrap_or(&p.end_time);
+            let aimed = first.and_then(|l| l.aimed_start.as_deref());
+            let delay = aimed
+                .filter(|a| is_delayed(Some(a), start))
+                .map(|a| format!("Planlagt {}", format_time(a)));
+            let schedule = !cancelled()
+                && c.is_none()
+                && first
+                    .and_then(|l| l.boarding.as_ref())
+                    .is_some_and(|b| !b.realtime);
+            let length = timestamp(start)
+                .zip(timestamp(end))
+                .map_or(p.duration, |(a, b)| (b - a) / 1000);
+            TripTimes {
+                start: start.clone(),
+                end: end.clone(),
+                duration: duration(length),
+                delay,
+                schedule,
+            }
+        })
+    });
+    let left = Memo::new(move |_| {
+        if cancelled() {
+            return "Innstilt".to_owned();
+        }
+        let now = clock.0.get();
+        times
+            .with(|t| {
+                chrono::DateTime::parse_from_rfc3339(&t.start)
+                    .ok()
+                    .and_then(|time| {
+                        Departure {
+                            time,
+                            connection,
+                            note: None,
+                        }
+                        .relative(now)
+                    })
+            })
+            // A past prediction alone does not confirm an actual departure.
+            .unwrap_or_else(|| "Tid passert".into())
+    });
+    let notices = Memo::new(move |_| {
+        let mut list = pattern.with_value(|p| {
+            p.legs
+                .iter()
+                .flat_map(|leg| leg.notices.clone())
+                .collect::<Vec<_>>()
+        });
+        if let Some(call) = live.get() {
+            for n in call.notices {
+                if !list.contains(&n) {
+                    list.push(n)
+                }
+            }
+        }
+        list
+    });
     view! {
-        <article class="trip-pattern">
-            <button class="trip-summary" aria-expanded=move || expanded.get().to_string()
-                on:click=move |_| expanded.update(|open| *open = !*open)>
+        <article class="trip-pattern" class:is-cancelled=cancelled>
+            <button class="trip-summary" aria-expanded=move || (expanded.get() && !cancelled()).to_string()
+                disabled=cancelled on:click=move |_| expanded.update(|open| *open = !*open)>
                 <span class="trip-overview">
-                    <strong class:delayed=delay.is_some()>{start}</strong>
+                    <strong class:delayed=move || times.with(|t|t.delay.is_some())>{move ||times.with(|t|format_time(&t.start))}</strong>
                     <span class="connection">{connection.label()}</span>
-                    <strong>{end}{next_day.then(||view!{ <sup>"+1"</sup> })}</strong>
+                    <strong>{move ||times.with(|t|format_time(&t.end))}{move || times.with(|t|t.end.get(..10)!=t.start.get(..10)).then(||view!{ <sup>"+1"</sup> })}</strong>
                 </span>
                 <span aria-hidden="true" class="journey-track">{track}</span>
                 <span class="trip-notes">
                     <span>{left}</span>
-                    <span>{duration}</span>
+                    <span>{move ||times.with(|t|t.duration.clone())}</span>
                     <span class="lines">{lines}</span>
                 </span>
                 <span class="trip-subtitle">
-                    {delay.map(|d| view! {<span class="delayed">{d}</span>})}
+                    {move ||times.with(|t|t.delay.clone()).map(|d|view!{<span class="delayed">{d}</span>})}
+                    {move ||times.with(|t|t.schedule).then(||view!{<span class="timetable">"Rutetid"</span>})}
                     <span>{description}</span>
                     <Icon name="chevron" />
                 </span>
             </button>
-            {move || expanded.get().then(|| view! {
+            {move ||notices.get().into_iter().map(|notice|view!{
+                <div class="bulletin" class:cancelled=cancelled>
+                    <strong>"Trafikkmelding"{notice.published.map(|t|format!(" · meldt {}",format_time(&t)))}</strong>
+                    <span>{notice.text}</span>
+                </div>
+            }).collect_view()}
+            {move || (expanded.get() && !cancelled()).then(|| view! {
                 <div class="trip-detail-section">
                     <div class="route-tools">
                         <button class="text-button" on:click=move |_| full_trip.0.set(Some(pattern.get_value()))>

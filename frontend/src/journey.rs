@@ -27,6 +27,7 @@ pub async fn fetch_journey(
         date_time: date_time.map(str::to_owned),
         num_results: Some(count),
         include_geometry,
+        include_traffic: matches!(scope, JourneyScope::Search),
         min_transfer_minutes: Some(transfer_minutes),
     })
     .map_err(|e| e.to_string())?;
@@ -120,15 +121,56 @@ impl Connection {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DepartureNote {
+    Cancelled,
+    Advisory,
+    Planned(String),
+    Timetable,
+}
+impl DepartureNote {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Cancelled => "Innstilt".into(),
+            Self::Advisory => "Sjå avvik".into(),
+            Self::Planned(t) => format!("Planlagt {t}"),
+            Self::Timetable => "Rutetid".into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Departure {
     pub time: DateTime<FixedOffset>,
     pub connection: Connection,
+    pub note: Option<DepartureNote>,
 }
 
 impl Departure {
     pub fn from_trip(trip: &TripPattern) -> Option<Self> {
+        // The time on the card may be the start of a walk to the first stop.
+        let first = trip.legs.first().filter(|l| l.mode != TransportMode::Foot);
+        let note = if trip.legs.iter().any(|l| l.cancelled) {
+            Some(DepartureNote::Cancelled)
+        } else if trip.legs.iter().any(|l| !l.notices.is_empty()) {
+            Some(DepartureNote::Advisory)
+        } else {
+            first.and_then(|leg| {
+                if let Some(aimed) = leg
+                    .aimed_start
+                    .as_deref()
+                    .filter(|a| is_delayed(Some(a), &leg.expected_start))
+                {
+                    Some(DepartureNote::Planned(format_time(aimed)))
+                } else if leg.boarding.as_ref().is_some_and(|b| !b.realtime) {
+                    Some(DepartureNote::Timetable)
+                } else {
+                    None
+                }
+            })
+        };
         Some(Self {
+            note,
             time: DateTime::parse_from_rfc3339(&trip.start_time).ok()?,
             connection: Connection::between(&trip.legs),
         })
@@ -276,6 +318,19 @@ mod tests {
         assert!(!is_delayed(planned, "2026-12-14T21:30:50+01:00"));
         assert!(!is_delayed(planned, "2026-12-14T21:29:00+01:00"));
         assert!(is_delayed(planned, "2026-12-14T21:31:00+01:00"));
+    }
+
+    #[test]
+    fn a_bus_delay_is_not_the_planned_start_of_a_walk() {
+        let mut t = trip(&[("foot", 0, 5), ("bus", 10, 30)]);
+        t.legs[1].aimed_start = Some("2026-12-14T20:06:00+01:00".into());
+        assert_eq!(Departure::from_trip(&t).unwrap().note, None);
+        t.legs.remove(0);
+        t.start_time = t.legs[0].expected_start.clone();
+        assert_eq!(
+            Departure::from_trip(&t).unwrap().note,
+            Some(DepartureNote::Planned("20:06".into()))
+        );
     }
 
     #[test]

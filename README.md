@@ -7,7 +7,7 @@ A bus/transit schedule app for finding your next journey in Norway, built with R
 ## Architecture
 
 - **Frontend**: Leptos 0.8 (Rust → WASM, client-side rendering)
-- **BFF**: Axum 0.8 (Rust HTTP server, proxies EnTur APIs)
+- **BFF**: Axum 0.8 (Rust HTTP server, integrates Entur and Statens vegvesen)
 - **Shared**: Common types crate between frontend and BFF
 - **Data**: Browser localStorage with versioned JSON (future: export/share)
 
@@ -20,6 +20,7 @@ A bus/transit schedule app for finding your next journey in Norway, built with R
 - 💾 Save frequent searches as "Trip Types" (e.g., To work, From work)
 - 🎨 Clean, responsive, mobile-first UI
 - ⏱️ Real-time delay indicators
+- [Service alerts, delayed direct buses and roadworks along the route](docs/trafikk.md)
 - 📦 All user data in localStorage
 
 ## EnTur API Dependency
@@ -29,7 +30,7 @@ This application depends on the free public APIs provided by [EnTur](https://dev
 - **[Geocoder API](https://developer.entur.org/pages-geocoder-api)**: Stop search and autocomplete
 - **[Journey Planner API](https://developer.entur.org/pages-journeyplanner-journeyplanner)**: GraphQL-based trip planning with real-time data
 
-All API requests include the `ET-Client-Name: kyss-app` header as required by EnTur's terms of use. The APIs are free and open, but rate-limited. No API key is required.
+Entur requests include the `ET-Client-Name: kyss-app` header as required by EnTur's terms of use. The APIs are free and open, but rate-limited. No API key is required.
 
 EnTur is the national registry for public transport data in Norway. Their APIs provide access to schedules, real-time data, and stop information for all public transport operators in Norway.
 

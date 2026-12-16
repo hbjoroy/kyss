@@ -1,5 +1,11 @@
-use super::{EnturClient, ET_CLIENT_NAME};
-use kyss_shared::{Boarding, IntermediateStop, JourneyRequest, JourneyResult, Leg, LineSummary, TransportMode, TripPattern};
+use super::{
+    ET_CLIENT_NAME, EnturClient,
+    notices::{self, Situation},
+};
+use kyss_shared::{
+    Boarding, IntermediateStop, JourneyRequest, JourneyResult, Leg, LineSummary, TransportMode,
+    TripPattern,
+};
 use serde::{Deserialize, Serialize};
 
 const JOURNEY_PLANNER_URL: &str = "https://api.entur.io/journey-planner/v3/graphql";
@@ -20,7 +26,8 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
       duration
       legs {
         mode
-        serviceDate @include(if: $geometry)
+        serviceDate
+        situations { ...bulletin }
         pointsOnLink @include(if: $geometry) { points }
         fromPlace {
           name
@@ -43,11 +50,15 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
         }
         serviceJourney {
           id
+          situations { ...bulletin }
         }
+        toEstimatedCall { cancellation situations { ...bulletin } }
         fromEstimatedCall {
-          expectedArrivalTime @include(if: $geometry)
-          stopPositionInPattern @include(if: $geometry)
-          realtime @include(if: $geometry)
+          cancellation
+          situations { ...bulletin }
+          expectedArrivalTime
+          stopPositionInPattern
+          realtime
           destinationDisplay {
             frontText
           }
@@ -73,7 +84,7 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
 
 #[derive(Serialize)]
 struct GraphQLRequest {
-    query: &'static str,
+    query: String,
     variables: TripVariables,
 }
 
@@ -131,6 +142,9 @@ struct RawTripPattern {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawLeg {
+    #[serde(default)]
+    situations: Vec<Situation>,
+    to_estimated_call: Option<RawEstimatedCall>,
     mode: String,
     points_on_link: Option<RawPath>,
     service_date: Option<String>,
@@ -149,6 +163,9 @@ struct RawLeg {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawEstimatedCall {
+    cancellation: Option<bool>,
+    #[serde(default)]
+    situations: Vec<Situation>,
     stop_position_in_pattern: Option<usize>,
     expected_arrival_time: Option<String>,
     realtime: Option<bool>,
@@ -177,6 +194,8 @@ struct RawLine {
 
 #[derive(Deserialize)]
 struct RawServiceJourney {
+    #[serde(default)]
+    situations: Vec<Situation>,
     id: String,
 }
 
@@ -226,14 +245,14 @@ fn parse_mode(s: &str) -> TransportMode {
 impl EnturClient {
     pub async fn plan_journey(&self, req: JourneyRequest) -> Result<JourneyResult, String> {
         let request = GraphQLRequest {
-            query: TRIP_QUERY,
+            query: format!("{TRIP_QUERY}{}", notices::FIELDS),
             variables: TripVariables {
                 from: LocationInput { place: req.from },
                 to: LocationInput { place: req.to },
                 date_time: req.date_time,
                 num_trip_patterns: req.num_results.or(Some(5)),
                 transfer_slack: req.min_transfer_minutes.map(|m| m * 60),
-                geometry: req.include_geometry,
+                geometry: req.include_geometry || req.include_traffic,
             },
         };
 
@@ -252,7 +271,9 @@ impl EnturClient {
             .await
             .map_err(|e| format!("Journey planner parse failed: {}", e))?;
 
-        if let Some(errors) = gql_resp.errors {
+        if gql_resp.data.is_none()
+            && let Some(errors) = gql_resp.errors
+        {
             let msgs: Vec<String> = errors.into_iter().map(|e| e.message).collect();
             return Err(format!("GraphQL errors: {}", msgs.join(", ")));
         }
@@ -270,53 +291,77 @@ impl EnturClient {
                 legs: tp
                     .legs
                     .into_iter()
-                    .map(|leg| Leg {
-                        mode: parse_mode(&leg.mode),
-                        polyline: leg.points_on_link.and_then(|p| p.points),
-                        from_name: leg.from_place.name,
-                        to_name: leg.to_place.name,
-                        from_lat: leg.from_place.latitude,
-                        from_lon: leg.from_place.longitude,
-                        to_lat: leg.to_place.latitude,
-                        to_lon: leg.to_place.longitude,
-                        expected_start: leg.expected_start_time,
-                        expected_end: leg.expected_end_time,
-                        aimed_start: leg.aimed_start_time,
-                        aimed_end: leg.aimed_end_time,
-                        line: leg.line.map(|l| LineSummary {
-                            id: l.id,
-                            public_code: l.public_code,
-                            name: l.name,
-                        }),
-                        boarding: leg.from_estimated_call.as_ref().and_then(|c| {
-                            Some(Boarding {
-                                index: c.stop_position_in_pattern?,
-                                expected_arrival: c.expected_arrival_time.clone(),
-                                realtime: c.realtime.unwrap_or(false),
-                                approach: None,
-                            })
-                        }),
-                        destination: leg.from_estimated_call
-                            .and_then(|ec| ec.destination_display)
-                            .map(|d| d.front_text),
-                        service_journey_id: leg.service_journey.map(|sj| sj.id),
-                        service_date: leg.service_date,
-                        intermediate_stops: leg
-                            .intermediate_estimated_calls
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|ic| IntermediateStop {
-                                name: ic.quay.stop_place.name,
-                                index: None,
-                                realtime: None,
-                                position: ic.quay.longitude.zip(ic.quay.latitude)
-                                    .map(|(lon, lat)| [lon, lat]),
-                                aimed_arrival: ic.aimed_arrival_time,
-                                expected_arrival: ic.expected_arrival_time,
-                                aimed_departure: ic.aimed_departure_time,
-                                expected_departure: ic.expected_departure_time,
-                            })
-                            .collect(),
+                    .map(|leg| {
+                        let calls = leg.from_estimated_call.iter().chain(&leg.to_estimated_call);
+                        let info = notices::relevant(
+                            leg.service_journey
+                                .iter()
+                                .flat_map(|j| &j.situations)
+                                .chain(&leg.situations)
+                                .chain(calls.clone().flat_map(|c| &c.situations)),
+                            leg.service_journey.as_ref().map_or("", |sj| &sj.id),
+                            leg.service_date.as_deref().unwrap_or_default(),
+                            &leg.expected_start_time,
+                            &leg.expected_end_time,
+                        );
+                        let cancelled = info.cancelled
+                            || calls.into_iter().any(|c| c.cancellation == Some(true));
+                        Leg {
+                            notices: info.messages,
+                            cancelled,
+                            roads: Vec::new(),
+                            mode: parse_mode(&leg.mode),
+                            polyline: leg.points_on_link.and_then(|p| p.points),
+                            from_name: leg.from_place.name,
+                            to_name: leg.to_place.name,
+                            from_lat: leg.from_place.latitude,
+                            from_lon: leg.from_place.longitude,
+                            to_lat: leg.to_place.latitude,
+                            to_lon: leg.to_place.longitude,
+                            expected_start: leg.expected_start_time,
+                            expected_end: leg.expected_end_time,
+                            aimed_start: leg.aimed_start_time,
+                            aimed_end: leg.aimed_end_time,
+                            line: leg.line.map(|l| LineSummary {
+                                id: l.id,
+                                public_code: l.public_code,
+                                name: l.name,
+                            }),
+                            boarding: leg.from_estimated_call.as_ref().and_then(|c| {
+                                Some(Boarding {
+                                    index: c.stop_position_in_pattern?,
+                                    expected_arrival: c.expected_arrival_time.clone(),
+                                    realtime: c.realtime.unwrap_or(false),
+                                    approach: None,
+                                })
+                            }),
+                            destination: leg
+                                .from_estimated_call
+                                .and_then(|ec| ec.destination_display)
+                                .map(|d| d.front_text),
+                            service_journey_id: leg.service_journey.map(|sj| sj.id),
+                            service_date: leg.service_date,
+                            intermediate_stops: leg
+                                .intermediate_estimated_calls
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|ic| IntermediateStop {
+                                    cancelled: false,
+                                    name: ic.quay.stop_place.name,
+                                    index: None,
+                                    realtime: None,
+                                    position: ic
+                                        .quay
+                                        .longitude
+                                        .zip(ic.quay.latitude)
+                                        .map(|(lon, lat)| [lon, lat]),
+                                    aimed_arrival: ic.aimed_arrival_time,
+                                    expected_arrival: ic.expected_arrival_time,
+                                    aimed_departure: ic.aimed_departure_time,
+                                    expected_departure: ic.expected_departure_time,
+                                })
+                                .collect(),
+                        }
                     })
                     .collect(),
             })

@@ -20,6 +20,7 @@ pub fn services(legs: &[Leg]) -> String {
     let trips = legs
         .iter()
         .filter_map(|leg| {
+            if leg.cancelled {return None;}
             let mode = match leg.mode {
                 TransportMode::Bus | TransportMode::Coach => "Buss",
                 TransportMode::Tram => "Bane",

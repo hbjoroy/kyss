@@ -1,5 +1,6 @@
 mod entur;
 mod routes;
+mod traffic;
 
 use axum::{Router, routing::get};
 use std::net::SocketAddr;

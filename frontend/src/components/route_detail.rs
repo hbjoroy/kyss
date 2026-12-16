@@ -120,6 +120,7 @@ fn update_leg_from_realtime(leg: &mut Leg, rt: &ServiceJourneyRealtime) {
             _ => call.name == leg.from_name,
         };
         if is_boarding {
+            leg.cancelled |= call.cancelled;
             if let Some(ref t) = call.expected_departure {
                 leg.expected_start = t.clone();
             }
@@ -139,6 +140,11 @@ fn update_leg_from_realtime(leg: &mut Leg, rt: &ServiceJourneyRealtime) {
     }
 
     // Update intermediate stops
+    for notice in &rt.notices {
+        if !leg.notices.contains(notice) {
+            leg.notices.push(notice.clone());
+        }
+    }
     for stop in &mut leg.intermediate_stops {
         if let Some(call) = rt.estimated_calls.iter().find(|c| c.name == stop.name) {
             stop.expected_arrival = call.expected_arrival.clone();
@@ -218,7 +224,7 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
     let arr_time = leg.expected_end.clone();
     let aimed_dep = leg.aimed_start.clone();
     let aimed_arr = leg.aimed_end.clone();
-    let eta = if matches!(leg.mode, TransportMode::Bus | TransportMode::Coach) {
+    let eta = if !leg.cancelled && matches!(leg.mode, TransportMode::Bus | TransportMode::Coach) {
         let label = match leg.boarding.as_ref() {
             Some(b) if b.expected_arrival.is_some() && b.realtime => "Kjem",
             Some(b) if b.expected_arrival.is_some() => "Etter ruta",
@@ -239,6 +245,8 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
                 <span class="timeline-line-label">{line_label}</span>
                 <span class="timeline-stop-count">{stop_count}" stopp"</span>
             </div>
+            {leg.cancelled.then(||view!{<strong class="delayed">"Innstilt"</strong>})}
+            {leg.notices.into_iter().map(|n|view!{<div class="bulletin">{n.text}</div>}).collect_view()}
             {move || arriving.get().map(|label| view! { <div class="boarding-eta">{label}</div> })}
             <div class="timeline-stops">
                 {
