@@ -46,13 +46,14 @@ export function decodePath(encoded) {
 
 function features(legs) {
     const data = [];
+    let index = 0;
     for (const {path, walk, stops} of legs) {
         data.push({type: 'Feature', properties: {walk},
             geometry: {type: 'LineString', coordinates: decodePath(path)}});
         stops.forEach((coordinates, i) => {
             const end = i === 0 || i === stops.length - 1;
             const last = legs.at(-1).stops.at(-1) === coordinates;
-            data.push({type: 'Feature', properties: {end, last}, geometry: {type: 'Point', coordinates}});
+            data.push({type: 'Feature', properties: {end, last, index: index++}, geometry: {type: 'Point', coordinates}});
         });
     }
     return {type: 'FeatureCollection', features: data};
@@ -165,7 +166,9 @@ export async function drawRoute(host, legs, signal) {
     const full = !!host.closest('.trip-detail-content');
     const sheet = host.parentElement.querySelector('.route-sheet');
     const mode = host.querySelector('.map-zoom output');
+    const standalone = !!host.closest('.transit');
     const padding = () => {
+        if (standalone) return {top: 10, bottom: 22, left: 0, right: 0};
         if (!full) return {top: 48, bottom: 74, left: 0, right: 0};
         const height = container.clientHeight;
         const dock = Math.max(0, Math.min(height * .52,
@@ -291,6 +294,17 @@ export async function drawRoute(host, legs, signal) {
         signal.addEventListener('abort', () => reject(signal.reason), {once: true});
     });
 
+    const ids = JSON.parse(host.dataset.stopIds || '[]');
+    if (ids.some(Boolean)) {
+        map.on('mouseenter', 'stops', () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', 'stops', () => { map.getCanvas().style.cursor = ''; });
+        map.on('click', event => {
+            if (event.originalEvent?.target?.closest('.vehicle-marker')) return;
+            const id = closestStop(map, event.point, ids);
+            if (id) host.visit('#stopp/' + encodeURIComponent(id));
+        });
+    }
+
     // Camera changes are local to this map. A stop selected by the user always
     // takes precedence over incoming vehicle updates.
     function locate(next, requested) {
@@ -340,4 +354,23 @@ export async function drawRoute(host, legs, signal) {
             if (!signal.aborted) trackVehicles(host, map, lib, signal, locate, showApproach);
         }).catch(() => {}); // Positions are optional even when the map works.
     }
+}
+
+// In a dense cluster pick the nearest public stop in screen space, including in 3D.
+export function closestStop(map, {x, y}, ids) {
+    const radius = 12;
+    const hits = map.queryRenderedFeatures([[x-radius, y-radius], [x+radius, y+radius]], {layers: ['stops']});
+    let nearest;
+    let distance = radius + 1;
+    for (const {properties, geometry} of hits) {
+        const id = ids[properties.index];
+        if (!id) continue;
+        const point = map.project(geometry.coordinates);
+        const d = Math.hypot(point.x - x, point.y - y);
+        if (d < distance) {
+            distance = d;
+            nearest = id;
+        }
+    }
+    return nearest;
 }

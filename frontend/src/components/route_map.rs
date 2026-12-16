@@ -41,6 +41,25 @@ pub fn services(legs: &[Leg]) -> String {
     serde_json::Value::Array(trips).to_string()
 }
 
+/// Parallel to the rendered points, including places with no public stop ID.
+/// The map can report a local index without attaching identifiers to GeoJSON.
+pub fn stop_ids(legs: &[Leg]) -> String {
+    let ids = legs
+        .iter()
+        .flat_map(|leg| {
+            std::iter::once(leg.from_id.as_deref())
+                .chain(
+                    leg.intermediate_stops
+                        .iter()
+                        .filter(|s| s.position.is_some())
+                        .map(|s| s.stop_id.as_deref()),
+                )
+                .chain(std::iter::once(leg.to_id.as_deref()))
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!(ids).to_string()
+}
+
 /// Only pass geometry to the renderer. In particular, no favourite names,
 /// times or trip IDs are needed to draw the route.
 pub fn map_data(legs: &[Leg]) -> Option<String> {
@@ -78,6 +97,17 @@ mod tests {
         rail.polyline = Some("path".into());
         assert!(map_data(&[]).is_none());
         assert!(map_data(&[rail, leg()]).is_none());
+    }
+
+    #[test]
+    fn stop_ids_skip_missing_coordinates_but_keep_unidentified_points() {
+        let mut first = leg();
+        first.intermediate_stops[0].position = None;
+        first.to_id = Some("A".into());
+        let mut second = leg();
+        second.from_id = Some("A".into());
+        second.intermediate_stops[0].stop_id = Some("B".into());
+        assert_eq!(stop_ids(&[first, second]), r#"[null,"A","A","B",null]"#);
     }
 
     #[test]

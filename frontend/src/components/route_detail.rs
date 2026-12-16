@@ -1,6 +1,10 @@
 use crate::app::Clock;
-use crate::components::route_map::{MapState, map_data, map_enabled, services};
+use crate::components::route_map::{MapState, map_data, map_enabled, services, stop_ids};
 use crate::components::trip_detail_view::FullTripViewSignal;
+use crate::components::{
+    icon::Icon,
+    transit::{Navigation, Page, SelectedVisit},
+};
 use crate::journey::{format_time, is_delayed, timestamp};
 use kyss_shared::{Leg, ServiceJourneyRealtime, TransportMode, TripPattern};
 use leptos::prelude::*;
@@ -12,7 +16,10 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
     let now_signal = expect_context::<Clock>().0;
     let geometry = map_data(&pattern.legs);
     let full_trip = expect_context::<FullTripViewSignal>();
-    let paused = move || !fullscreen && full_trip.0.with(Option::is_some);
+    let run = use_context::<SelectedVisit>().is_some();
+    let nav = expect_context::<Navigation>();
+    let paused =
+        move || !run && (nav.active() || (!fullscreen && full_trip.0.with(Option::is_some)));
     let map = MapState {
         ready: RwSignal::new(false),
         selected: RwSignal::new(None),
@@ -31,7 +38,9 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
         spawn_local_scoped_with_cancellation(async move {
             loop {
                 if !document().hidden()
-                    && (fullscreen || full_trip.0.with_untracked(Option::is_none))
+                    && (run
+                        || (!nav.active_untracked()
+                            && (fullscreen || full_trip.0.with_untracked(Option::is_none))))
                 {
                     for (i, id) in &sj_ids {
                         let (date, boarding) = legs_signal.with_untracked(|legs| {
@@ -74,9 +83,11 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
                     return None;
                 }
                 geometry.as_ref().map(|data| view! {
-                    <kyss-route-map data-route=data.clone() data-services=move || legs_signal.with(|legs| services(legs)) role="region" aria-label="Rutekart"
+                    <kyss-route-map data-route=data.clone() data-stop-ids=legs_signal.with_untracked(|legs|stop_ids(legs))
+                        data-services=move || legs_signal.with(|legs| services(legs)) role="region" aria-label="Rutekart"
                         on:change=move |ev| {
                             let target = event_target::<web_sys::Element>(&ev);
+                            if nav.map_target(&target) { return; }
                             let ready = target.has_attribute("data-ready");
                             if map.ready.get_untracked() != ready { map.ready.set(ready); }
                             map.selected.set(target.get_attribute("data-selected"));
@@ -156,7 +167,14 @@ fn update_leg_from_realtime(leg: &mut Leg, rt: &ServiceJourneyRealtime) {
         }
     }
     for stop in &mut leg.intermediate_stops {
-        if let Some(call) = rt.estimated_calls.iter().find(|c| c.name == stop.name) {
+        if let Some(call) = rt.estimated_calls.iter().find(|c| {
+            if let Some(index) = stop.index {
+                c.index == Some(index)
+            } else {
+                c.name == stop.name
+            }
+        }) {
+            stop.cancelled = call.cancelled;
             stop.expected_arrival = call.expected_arrival.clone();
             stop.expected_departure = call.expected_departure.clone();
         }
@@ -226,7 +244,28 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
         })
         .unwrap_or_else(|| leg.mode.to_string());
 
-    let mode_icon = leg.mode.to_string();
+    let nav = expect_context::<Navigation>();
+    let current = use_context::<SelectedVisit>();
+    let selected = current.and_then(|v| v.0);
+    let first = leg.boarding.as_ref().map(|b| b.index);
+    let last = first.map(|start| start + leg.intermediate_stops.len() + 1);
+    let header = if current.is_some() {
+        view! { <strong class="timeline-line-label">"Haldeplassar"</strong> }.into_any()
+    } else if let Some(page) = Page::line(&leg) {
+        let line = leg.line.as_ref().unwrap();
+        let code = line.public_code.clone();
+        let title = format!("Vis linje {code}");
+        let head = leg.destination.clone().unwrap_or_else(|| line.name.clone());
+        let run = Page::run(&leg).unwrap();
+        view!{
+            <button class="line-chip" aria-label=title on:click=move |_|nav.open(page.clone())>{code}</button>
+            <button class="timeline-line-label run-link" on:click=move |_|nav.open(run.clone())>
+                {head}<Icon name="chevron"/>
+            </button>
+        }.into_any()
+    } else {
+        view!{<span class="timeline-mode-icon">{leg.mode.to_string()}</span><span class="timeline-line-label">{line_label}</span>}.into_any()
+    };
 
     let from_name = leg.from_name.clone();
     let to_name = leg.to_name.clone();
@@ -251,8 +290,7 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
     view! {
         <div class="timeline-leg">
             <div class="timeline-leg-header">
-                <span class="timeline-mode-icon">{mode_icon}</span>
-                <span class="timeline-line-label">{line_label}</span>
+                {header}
                 <span class="timeline-stop-count">{stop_count}" stopp"</span>
             </div>
             {leg.cancelled.then(||view!{<strong class="delayed">"Innstilt"</strong>})}
@@ -268,6 +306,8 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
                             name=name
                             time=dep.clone()
                             aimed_time=aimed
+                            stop_id=leg.from_id.clone()
+                            highlight=selected.zip(first).is_some_and(|(a,b)|a==b)
                             position=Some([leg.from_lon, leg.from_lat])
                             is_origin=true
                             is_destination=false
@@ -291,6 +331,9 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
                                 name=name
                                 time=time
                                 aimed_time=aimed
+                                stop_id=stop.stop_id
+                                highlight=selected.zip(stop.index).is_some_and(|(a,b)|a==b)
+                                cancelled=stop.cancelled
                                 position=stop.position
                                 is_origin=false
                                 is_destination=false
@@ -310,6 +353,8 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
                             time=arr.clone()
                             aimed_time=aimed
                             is_origin=false
+                            stop_id=leg.to_id.clone()
+                            highlight=selected.zip(last).is_some_and(|(a,b)|a==b)
                             position=Some([leg.to_lon, leg.to_lat])
                             is_destination=true
                             now=now
@@ -325,6 +370,9 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
 #[component]
 fn TimelineStop(
     name: String,
+    stop_id: Option<String>,
+    highlight: bool,
+    #[prop(optional)] cancelled: bool,
     position: Option<[f64; 2]>,
     time: String,
     aimed_time: Option<String>,
@@ -332,6 +380,7 @@ fn TimelineStop(
     is_destination: bool,
     now: ReadSignal<i64>,
 ) -> impl IntoView {
+    let nav = expect_context::<Navigation>();
     let map = expect_context::<MapState>();
     let point = position.map(|[lon, lat]| format!("{lon},{lat}"));
     let label = format!("Vis {name} på kartet");
@@ -361,7 +410,10 @@ fn TimelineStop(
         if is_destination {
             cls.push_str(" timeline-stop--destination");
         }
-        if passed.get() {
+        if highlight {
+            cls.push_str(" chosen-visit");
+        }
+        if passed.get() && !highlight {
             cls.push_str(" timeline-stop--passed");
         }
         cls
@@ -372,20 +424,24 @@ fn TimelineStop(
             <div class="timeline-dot-col">
                 <div class="timeline-dot"></div>
             </div>
-            <div class="timeline-stop-time">
+            <div class="timeline-stop-time" class:struck=cancelled>
                 <span class:delayed=delayed>{time_display.clone()}</span>
                 {aimed_display.map(|a| view! { <span class="aimed-time">" "{a}</span> })}
             </div>
+            {if let Some(id)=stop_id{
+                view!{<button class="timeline-stop-name stop-link" on:click=move |_|nav.open(Page::Stop(id.clone()))>
+                    {name.clone()}{cancelled.then_some(" · Innstilt")}</button>}.into_any()
+            }else{view!{<span class="timeline-stop-name">{name.clone()}</span>}.into_any()}}
             {move || {
                 if map.ready.get() && let Some(ref coords) = point {
                     let chosen = coords.clone();
                     let selected = move || map.selected.with(|v| v.as_ref() == Some(&chosen)).to_string();
                     view! {
-                        <button type="button" class="timeline-stop-name" data-point=coords.clone()
-                            aria-pressed=selected aria-label=label.clone() title=label.clone()>{name.clone()}</button>
+                        <button type="button" class="focus-stop" data-point=coords.clone()
+                            aria-pressed=selected aria-label=label.clone() title=label.clone()><Icon name="pin"/></button>
                     }.into_any()
                 } else {
-                    view! { <div class="timeline-stop-name">{name.clone()}</div> }.into_any()
+                    ().into_any()
                 }
             }}
         </div>

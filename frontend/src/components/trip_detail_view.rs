@@ -18,8 +18,9 @@ pub fn TripDetailView(pattern: TripPattern) -> impl IntoView {
     let duration = duration(pattern.duration);
     let start = format_time(&pattern.start_time);
     let end = format_time(&pattern.end_time);
+    let nav = expect_context::<crate::components::transit::Navigation>();
     let key = window_event_listener(leptos::ev::keydown, move |ev| {
-        if ev.key() == "Escape" {
+        if ev.key() == "Escape" && !nav.active_untracked() {
             signal.0.set(None);
         }
     });

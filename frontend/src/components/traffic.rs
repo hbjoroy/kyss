@@ -1,4 +1,5 @@
 use crate::app::Clock;
+use crate::components::transit::{Navigation, Page};
 use crate::journey::{format_time, is_delayed, timestamp};
 use gloo_timers::future::TimeoutFuture;
 use kyss_shared::{BoardCall, Leg, TripPattern};
@@ -23,6 +24,7 @@ async fn fetch_board(url: &str) -> Option<Vec<BoardCall>> {
 }
 
 pub fn observe(stops: Option<(String, String)>) -> (Board, ReadSignal<bool>) {
+    let nav = expect_context::<Navigation>();
     let (board, set) = signal(Vec::new());
     let (expired, set_expired) = signal(false);
     if let Some((from, to)) = stops {
@@ -35,7 +37,7 @@ pub fn observe(stops: Option<(String, String)>) -> (Board, ReadSignal<bool>) {
         let until = js_sys::Date::now() + 60. * 60_000.;
         spawn_local_scoped_with_cancellation(async move {
             while js_sys::Date::now() < until {
-                if !document().hidden() {
+                if !document().hidden() && !nav.active_untracked() {
                     if let Some(calls) = fetch_board(&url).await {
                         set.set(calls);
                     } else {
@@ -44,7 +46,9 @@ pub fn observe(stops: Option<(String, String)>) -> (Board, ReadSignal<bool>) {
                     TimeoutFuture::new(25_000).await;
                 } else {
                     set.update(|calls| calls.retain(|c| c.cancelled));
-                    while document().hidden() && js_sys::Date::now() < until {
+                    while (document().hidden() || nav.active_untracked())
+                        && js_sys::Date::now() < until
+                    {
                         TimeoutFuture::new(2500).await;
                     }
                 }
@@ -88,6 +92,7 @@ fn earlier(calls: &[BoardCall], now: i64, limit: Option<i64>) -> Option<&BoardCa
 #[component]
 pub fn BoardHighlights(board: Board, trips: Vec<TripPattern>) -> impl IntoView {
     let clock = expect_context::<Clock>();
+    let nav = expect_context::<Navigation>();
     let update = Memo::new(move |_| {
         let now = clock.0.get();
         board.with(|calls| {
@@ -140,11 +145,12 @@ pub fn BoardHighlights(board: Board, trips: Vec<TripPattern>) -> impl IntoView {
                         let stop=c.platform.map(|p|format!(" · plattform {p}")).unwrap_or_default();
                         let heading=format!("{} · Buss {} {}{}",format_time(&c.expected),c.line,c.headsign,stop);
                         let when=format!("Planlagt {} · framme {}",format_time(&c.planned),format_time(c.arrival.as_deref().unwrap_or_default()));
-                        view!{<div class="bulletin earlier">
+                        let page=Page::Run{id:c.journey,date:c.date,index:Some(c.index)};
+                        view!{<button class="bulletin earlier" on:click=move |_|nav.open(page.clone())>
                             <strong>"Forseinka buss på veg inn"</strong>
                             <span>{heading}</span>
                             <span>{when}</span>
-                        </div>}
+                        </button>}
                     })}
                 }
             }}

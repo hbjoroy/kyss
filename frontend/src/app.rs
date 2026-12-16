@@ -48,6 +48,7 @@ pub fn App() -> impl IntoView {
     provide_context(AppDataSignal::new());
     let full_trip = FullTripViewSignal(RwSignal::new(None));
     provide_context(full_trip);
+    crate::components::transit::install();
     let (now, set_now) = signal(js_sys::Date::now() as i64);
     provide_context(Clock(now));
     spawn_local_scoped_with_cancellation(async move {
@@ -71,6 +72,7 @@ pub fn App() -> impl IntoView {
                 </Routes>
             </main>
             {move || full_trip.0.get().map(|pattern| view! { <TripDetailView pattern=pattern /> })}
+            <crate::components::transit::Explorer />
         </Router>
     }
 }

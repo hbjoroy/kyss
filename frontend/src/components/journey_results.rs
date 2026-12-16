@@ -2,6 +2,7 @@ use crate::app::Clock;
 use crate::components::icon::Icon;
 use crate::components::route_detail::RouteDetailView;
 use crate::components::traffic::{Board, BoardHighlights, observe, road_reports, same_run};
+use crate::components::transit::{Navigation, Page};
 use crate::components::trip_detail_view::FullTripViewSignal;
 use crate::journey::{
     Connection, Departure, Segment, duration, format_time, is_delayed, segments, timestamp,
@@ -62,13 +63,19 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
             view! { <span class=class style:flex-grow=length.to_string()></span> }
         })
         .collect_view();
+    let nav = expect_context::<Navigation>();
     let lines = pattern
         .legs
         .iter()
         .filter(|l| l.mode != TransportMode::Foot || !matches!(connection, Connection::Changes(_)))
-        .map(line_label)
-        .collect::<Vec<_>>()
-        .join(" → ");
+        .enumerate().map(|(i,leg)|{
+            let label=line_label(leg);
+            let link=if let Some(page)=Page::line(leg){
+                let title=format!("Vis linje {}",leg.line.as_ref().unwrap().public_code);
+                view!{<button class="line-link" aria-label=title on:click=move |_|nav.open(page.clone())>{label}</button>}.into_any()
+            }else{view!{<span>{label}</span>}.into_any()};
+            view!{ { (i>0).then_some(" → ") } {link} }
+        }).collect_view();
     let description = match connection {
         Connection::Changes(_) => transfer_summary(&pattern.legs),
         Connection::Direct => pattern
@@ -164,13 +171,15 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
     });
     view! {
         <article class="trip-pattern" class:is-cancelled=cancelled>
-            <button class="trip-summary" aria-expanded=move || (expanded.get() && !cancelled()).to_string()
+            <div class="trip-summary">
+                <button class="summary-action" aria-expanded=move || (expanded.get() && !cancelled()).to_string()
                 disabled=cancelled on:click=move |_| expanded.update(|open| *open = !*open)>
                 <span class="trip-overview">
                     <strong class:delayed=move || times.with(|t|t.delay.is_some())>{move ||times.with(|t|format_time(&t.start))}</strong>
                     <span class="connection">{connection.label()}</span>
                     <strong>{move ||times.with(|t|format_time(&t.end))}{move || times.with(|t|t.end.get(..10)!=t.start.get(..10)).then(||view!{ <sup>"+1"</sup> })}</strong>
                 </span>
+                </button>
                 <span aria-hidden="true" class="journey-track">{track}</span>
                 <span class="trip-notes">
                     <span>{left}</span>
@@ -183,7 +192,7 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
                     <span>{description}</span>
                     <Icon name="chevron" />
                 </span>
-            </button>
+            </div>
             {move ||notices.get().into_iter().map(|notice|view!{
                 <div class="bulletin" class:cancelled=cancelled>
                     <strong>"Trafikkmelding"{notice.published.map(|t|format!(" · meldt {}",format_time(&t)))}</strong>

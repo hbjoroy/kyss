@@ -1,3 +1,4 @@
+use crate::components::transit::{Navigation, Page};
 use kyss_shared::{JourneyResult, Stop, TripType};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -20,6 +21,7 @@ enum Search {
 
 #[component]
 pub fn SearchPage() -> impl IntoView {
+    let nav = expect_context::<Navigation>();
     let query_map = use_query_map().get_untracked();
 
     let initial_from_name = query_map.get("from_name").unwrap_or_default();
@@ -181,8 +183,8 @@ pub fn SearchPage() -> impl IntoView {
                     </div>
                     <div class="route-row">
                         <div class="route-labels">
-                            <div><span>"Frå"</span>{move || from_display.get()}</div>
-                            <div><span>"Til"</span>{move || to_display.get()}</div>
+                            <div><span>"Frå"</span><button class="stop-link" on:click=move |_|if let Some(stop)=from_stop.get_untracked(){nav.open(Page::Stop(stop.id))}>{move || from_display.get()}</button></div>
+                            <div><span>"Til"</span><button class="stop-link" on:click=move |_|if let Some(stop)=to_stop.get_untracked(){nav.open(Page::Stop(stop.id))}>{move || to_display.get()}</button></div>
                         </div>
                         <button class="text-button" disabled=loading on:click=swap_stops
                             aria-label="Snu reisa" title="Snu reisa">

@@ -74,6 +74,10 @@ pub struct TripPattern {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Leg {
     pub mode: TransportMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_id: Option<String>,
     pub from_name: String,
     pub to_name: String,
     pub from_lat: f64,
@@ -163,6 +167,8 @@ pub struct Boarding {
 /// An intermediate stop along a transit leg with arrival/departure times.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct IntermediateStop {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_id: Option<String>,
     #[serde(default)]
     pub cancelled: bool,
     pub name: String,
@@ -223,6 +229,8 @@ impl std::fmt::Display for TransportMode {
         }
     }
 }
+
+pub mod transit;
 
 // --- Local storage wrapper ---
 

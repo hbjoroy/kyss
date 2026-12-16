@@ -3,6 +3,7 @@ pub mod journey;
 pub mod service_journey;
 pub mod vehicles;
 pub mod board;
+pub mod transit;
 pub mod notices;
 
 use reqwest::Client;

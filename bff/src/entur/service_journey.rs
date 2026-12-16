@@ -25,6 +25,7 @@ query ServiceJourney($id: String!, $date: Date, $approach: Boolean!) {
       quay {
         id
         stopPlace {
+          id
           name
         }
       }
@@ -98,6 +99,7 @@ struct RawQuay {
 
 #[derive(Deserialize)]
 struct RawStopPlace {
+    id: Option<String>,
     name: String,
 }
 
@@ -227,6 +229,7 @@ impl EnturClient {
             .into_iter()
             .map(|ec| IntermediateStop {
                 cancelled: info.cancelled || ec.cancellation.unwrap_or(false),
+                stop_id: ec.quay.stop_place.id,
                 name: ec.quay.stop_place.name,
                 index: ec.stop_position_in_pattern,
                 realtime: ec.realtime,

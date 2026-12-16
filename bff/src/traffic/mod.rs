@@ -75,10 +75,17 @@ impl<K: Eq + Hash + Clone, V> Cache<K, V> {
 
 /// Bound decoded response size even when the upstream uses chunked encoding.
 pub async fn read_json<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Option<T> {
+    read_bounded(req, 1_500_000).await
+}
+
+pub async fn read_bounded<T: DeserializeOwned>(
+    req: reqwest::RequestBuilder,
+    max: usize,
+) -> Option<T> {
     let mut res = req.send().await.ok()?.error_for_status().ok()?;
     let mut buf = Vec::new();
     while let Some(chunk) = res.chunk().await.ok()? {
-        if buf.len() + chunk.len() > 1_500_000 {
+        if buf.len() + chunk.len() > max {
             return None;
         }
         buf.extend_from_slice(&chunk);

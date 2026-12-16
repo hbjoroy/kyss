@@ -25,6 +25,7 @@ export function freshPositions(trips, reports, now) {
 }
 
 export function trackVehicles(host, map, lib, signal, locate, showApproach) {
+    const onRun = !!host.closest('.run-card');
     const controls = document.createElement('div');
     controls.className = 'vehicle-controls';
     host.append(controls);
@@ -60,7 +61,14 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
                     button.dataset.trip = p.id;
                     button.setAttribute('aria-pressed', 'false');
                     button.onclick = () => locate(current, p.id);
-                    node.onclick = () => button.click();
+                    node.onclick = event => {
+                        event.stopPropagation();
+                        if (!onRun && p.mode === 'Buss') {
+                            host.visit('#buss/' + p.date + '/' + encodeURIComponent(p.id) + '/');
+                        } else {
+                            button.click();
+                        }
+                    };
                     const mode = document.createElement('span');
                     mode.textContent = p.mode + ' ';
                     const label = document.createElement('span');
@@ -79,7 +87,8 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
                 button.title = 'Følg ' + p.mode.toLowerCase() + ' ' + p.code +
                     ' · posisjon for ' + seconds + ' sekund sidan';
                 button.setAttribute('aria-label', button.title);
-                pin.getElement().title = button.title;
+                pin.getElement().title = !onRun && p.mode === 'Buss'
+                    ? 'Sjå heile turen til buss ' + p.code : button.title;
             }
         }
         const changed = points.length !== current.length || points.some((p, i) =>

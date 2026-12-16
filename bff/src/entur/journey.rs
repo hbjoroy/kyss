@@ -52,8 +52,9 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
           id
           situations { ...bulletin }
         }
-        toEstimatedCall { cancellation situations { ...bulletin } }
+        toEstimatedCall { quay { stopPlace { id name } } cancellation situations { ...bulletin } }
         fromEstimatedCall {
+          quay { stopPlace { id name } }
           cancellation
           situations { ...bulletin }
           expectedArrivalTime
@@ -68,6 +69,7 @@ query Trip($from: Location!, $to: Location!, $dateTime: DateTime, $numTripPatter
             latitude @include(if: $geometry)
             longitude @include(if: $geometry)
             stopPlace {
+              id
               name
             }
           }
@@ -163,6 +165,7 @@ struct RawLeg {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawEstimatedCall {
+    quay: Option<RawQuay>,
     cancellation: Option<bool>,
     #[serde(default)]
     situations: Vec<Situation>,
@@ -225,6 +228,7 @@ struct RawQuay {
 
 #[derive(Deserialize)]
 struct RawStopPlace {
+    id: String,
     name: String,
 }
 
@@ -306,7 +310,12 @@ impl EnturClient {
                         );
                         let cancelled = info.cancelled
                             || calls.into_iter().any(|c| c.cancellation == Some(true));
+                        let stop_id = |call: &RawEstimatedCall| {
+                            call.quay.as_ref().map(|q| q.stop_place.id.clone())
+                        };
                         Leg {
+                            from_id: leg.from_estimated_call.as_ref().and_then(stop_id),
+                            to_id: leg.to_estimated_call.as_ref().and_then(stop_id),
                             notices: info.messages,
                             cancelled,
                             roads: Vec::new(),
@@ -346,6 +355,7 @@ impl EnturClient {
                                 .unwrap_or_default()
                                 .into_iter()
                                 .map(|ic| IntermediateStop {
+                                    stop_id: Some(ic.quay.stop_place.id),
                                     cancelled: false,
                                     name: ic.quay.stop_place.name,
                                     index: None,

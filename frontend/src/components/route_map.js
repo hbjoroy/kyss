@@ -26,6 +26,12 @@ class RouteMap extends HTMLElement {
         }
     }
 
+    visit(fragment) {
+        this.dataset.visit = fragment;
+        this.dispatchEvent(new Event('change', {bubbles: true}));
+        delete this.dataset.visit;
+    }
+
     disconnectedCallback() {
         this.events.abort();
         this.stop();

@@ -562,8 +562,8 @@ main { padding: 12px 17px; }
         border-radius: var(--radius);
         box-shadow: var(--shadow);
     }
-    .route-row button span { display: none; }
-    .route-row button { border: 1px solid var(--border); border-radius: 50%; }
+    .route-row > button span { display: none; }
+    .route-row > button { border: 1px solid var(--border); border-radius: 50%; }
     .departure-heading { margin-top: 1px; }
 }
 
@@ -574,8 +574,11 @@ main { padding: 12px 17px; }
     padding: 12px 17px 10px;
     border-radius: var(--radius);
 }
+.trip-summary { position: relative; }
 .trip-summary:hover { background: #fafdff; }
-.trip-summary:focus-visible { outline-offset: -3px; }
+.summary-action { display: block; width: 100%; text-align: left; }
+.summary-action::before { position: absolute; inset: 0; content: ""; z-index: 2; border-radius: var(--radius); }
+.summary-action:focus-visible::before { outline: 3px solid var(--primary); outline-offset: -3px; }
 .trip-overview, .trip-notes {
     display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
     gap: 6px;
@@ -617,12 +620,12 @@ main { padding: 12px 17px; }
 .road-info summary { cursor: pointer; font-weight: 650; }
 .road-info summary span { font-weight: 400; font-size: .83rem; }
 .road-info p { margin-top: 8px; }
-.is-cancelled .trip-summary:disabled { opacity: 1; color: var(--text-secondary); }
+.is-cancelled .summary-action:disabled { opacity: 1; color: var(--text-secondary); }
 .is-cancelled .journey-track { filter: grayscale(1); }
 .is-cancelled .trip-overview strong { text-decoration: line-through; }
 .is-cancelled .trip-notes > :first-child { color: var(--delayed); }
 .is-cancelled .trip-subtitle svg { display: none; }
-.trip-summary[aria-expanded=true] .trip-subtitle svg { transform: rotate(180deg); }
+.trip-summary:has(.summary-action[aria-expanded=true]) .trip-subtitle svg { transform: rotate(180deg); }
 @media (max-width: 420px) {
     .trip-summary { padding-inline: 12px; }
     .trip-notes { font-size: .8rem; grid-template-columns: 1fr auto 1.2fr; }
@@ -942,7 +945,7 @@ kyss-route-map { container-type: inline-size; }
     border: 3px solid white;
     box-shadow: 0 0 0 7px #134fc139, 0 1px 5px #15347566;
 }
-button.timeline-stop-name[aria-pressed=true] {
+.focus-stop[aria-pressed=true] {
     color: var(--primary);
     font-weight: 700;
     text-decoration: underline;
