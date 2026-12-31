@@ -23,12 +23,15 @@ export async function placeFocus(ask = false, nav = globalThis.navigator) {
 // starts the live map watch nor depends on the map, WebGL or a fast link.
 export function readOrigin(geo = globalThis.navigator?.geolocation) {
     return new Promise((resolve, reject) => {
-        if (!geo) return reject('Denne nettlesaren kan ikkje finne posisjonen. Vel eit stopp.');
+        const sw = globalThis.document?.documentElement?.lang === 'sw';
+        if (!geo) return reject(sw ? 'Kivinjari hiki hakiwezi kupata mahali ulipo. Chagua kituo.' :
+            'Denne nettlesaren kan ikkje finne posisjonen. Vel eit stopp.');
         geo.getCurrentPosition(({coords, timestamp}) => {
             const {latitude, longitude, accuracy} = coords;
             if (![latitude, longitude, accuracy, timestamp].every(Number.isFinite) ||
                 accuracy <= 0 || accuracy > 250 || Date.now() - timestamp > 30000) {
-                reject('Posisjonen er for usikker. Prøv igjen eller vel eit stopp.');
+                reject(sw ? 'Usahihi wa eneo hautoshi. Jaribu tena au chagua kituo.' :
+                    'Posisjonen er for usikker. Prøv igjen eller vel eit stopp.');
                 return;
             }
             resolve({
@@ -36,9 +39,15 @@ export function readOrigin(geo = globalThis.navigator?.geolocation) {
                 longitude: Number(longitude.toFixed(5)),
                 accuracy: Math.ceil(accuracy)
             });
-        }, e => reject(e.code === 1 ?
-            'Kyss har ikkje tilgang til posisjonen din. Tillat posisjon i nettlesaren eller vel eit stopp.' :
-            'Fann ikkje posisjonen din. Prøv igjen eller vel eit stopp.'),
+        }, e => {
+            if (e.code === 1) {
+                reject(sw ? 'Ruhusu Kyss kupata mahali ulipo katika kivinjari au chagua kituo.' :
+                    'Kyss har ikkje tilgang til posisjonen din. Tillat posisjon i nettlesaren eller vel eit stopp.');
+            } else {
+                reject(sw ? 'Mahali ulipo hapakupatikana. Jaribu tena au chagua kituo.' :
+                    'Fann ikkje posisjonen din. Prøv igjen eller vel eit stopp.');
+            }
+        },
         {enableHighAccuracy:true, maximumAge:5000, timeout:12000});
     });
 }

@@ -1,0 +1,514 @@
+//! UI language belongs to this browser, independently of the travel area and profile.
+//! Resolve it before mounting. Switching on the home screen reloads the app, so
+//! existing components and the map always use the same language.
+use leptos::prelude::*;
+use std::cell::Cell;
+use std::fmt::Display;
+
+const KEY: &str = "kyss.language.v1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Language {
+    Nynorsk,
+    Kiswahili,
+}
+
+impl Language {
+    fn parse(tag: &str) -> Option<Self> {
+        match tag.split('-').next()?.to_ascii_lowercase().as_str() {
+            "nn" => Some(Self::Nynorsk),
+            "sw" => Some(Self::Kiswahili),
+            _ => None,
+        }
+    }
+
+    fn code(self) -> &'static str {
+        match self {
+            Self::Nynorsk => "nn",
+            Self::Kiswahili => "sw",
+        }
+    }
+}
+
+thread_local! {
+    static ACTIVE: Cell<Language> = const { Cell::new(Language::Nynorsk) };
+}
+
+fn preferred(link: Option<&str>, saved: Option<&str>, browser: Option<&str>) -> Language {
+    [link, saved, browser]
+        .into_iter()
+        .flatten()
+        .find_map(Language::parse)
+        .unwrap_or(Language::Nynorsk)
+}
+
+pub fn init() {
+    let url = window()
+        .location()
+        .href()
+        .ok()
+        .and_then(|s| web_sys::Url::new(&s).ok());
+    let link = url.as_ref().and_then(|u| u.search_params().get("lang"));
+    let storage = window().local_storage().ok().flatten();
+    let saved = storage
+        .as_ref()
+        .and_then(|s| s.get_item(KEY).ok().flatten());
+    let current = preferred(
+        link.as_deref(),
+        saved.as_deref(),
+        window().navigator().language().as_deref(),
+    );
+    ACTIVE.set(current);
+    if let Some(root) = document().document_element() {
+        let _ = root.set_attribute("lang", current.code());
+    }
+    document().set_title(page_title());
+    if current == Language::Kiswahili
+        && let Ok(Some(manifest)) = document().query_selector("link[rel=manifest]")
+    {
+        let _ = manifest.set_attribute("href", "/public/manifest-sw.json");
+    }
+    // A language link is a one-off choice. Keep other query parameters and
+    // transit deep links intact, even when browser storage is unavailable.
+    if link.as_deref().and_then(Language::parse).is_some()
+        && let Some(storage) = storage
+        && storage.set_item(KEY, current.code()).is_ok()
+        && let (Some(url), Ok(history)) = (url, window().history())
+    {
+        url.search_params().delete("lang");
+        let _ = history.replace_state_with_url(
+            &history.state().unwrap_or_default(),
+            "",
+            Some(&url.href()),
+        );
+    }
+}
+
+#[component]
+pub fn LanguageSwitch() -> impl IntoView {
+    let items = [
+        (Language::Nynorsk, "Nynorsk"),
+        (Language::Kiswahili, "Kiswahili"),
+    ];
+    view! {
+        <div class="language-choice" role="group" aria-label=language()>
+            {items.into_iter().map(|(lang, name)| {
+                let current = ACTIVE.get() == lang;
+                view! {
+                    <button type="button" lang=lang.code() aria-pressed=current.to_string()
+                        on:click=move |_| if !current {
+                            let _ = window().location().replace(&format!("/?lang={}", lang.code()));
+                        }>{name}</button>
+                }
+            }).collect_view()}
+        </div>
+    }
+}
+
+// Only these Kyss-authored fragments in provider results are localized. Do
+// not rewrite saved stops, user-entered favourite names or provider notices.
+pub fn stop_name(name: &str) -> String {
+    if ACTIVE.get() == Language::Kiswahili {
+        if name == "Her eg er" {
+            return here().to_owned();
+        }
+        return name.replacen(" · mot ", " · kuelekea ", 1);
+    }
+    name.to_owned()
+}
+
+pub fn notice(text: String) -> String {
+    if text == "TfL melder avvik på denne strekninga." {
+        tfl_alert().to_owned()
+    } else if let Some(body) = text.strip_prefix("Planlagt arbeid · ") {
+        planned_work(body)
+    } else {
+        text
+    }
+}
+
+pub fn athens_status(status: &str) -> &str {
+    match status {
+        "Rutetid" => scheduled(),
+        "Sanntid" => realtime(),
+        "Passert" => already_passed(),
+        _ => status,
+    }
+}
+
+// Static strings need no allocation. The compiler checks every named
+// placeholder in both formats and catches missing translations at build time.
+macro_rules! messages {
+    ($($key:ident: $nn:literal => $sw:literal;)*) => {$(
+        pub fn $key() -> &'static str {
+            match ACTIVE.get() {
+                Language::Nynorsk => $nn,
+                Language::Kiswahili => $sw,
+            }
+        }
+    )*};
+}
+
+macro_rules! formatted {
+    ($($key:ident($($arg:ident),+): $nn:literal => $sw:literal;)*) => {$(
+        pub fn $key($($arg: impl Display),+) -> String {
+            match ACTIVE.get() {
+                Language::Nynorsk => format!($nn, $($arg = $arg),+),
+                Language::Kiswahili => format!($sw, $($arg = $arg),+),
+            }
+        }
+    )*};
+}
+
+messages! {
+    // Global
+    page_title: "Kyss — Finn din neste reise" => "Kyss — Tafuta safari yako inayofuata";
+    language: "Språk" => "Lugha";
+    sunday: "Søndag" => "Jumapili";
+    monday: "Måndag" => "Jumatatu";
+    tuesday: "Tysdag" => "Jumanne";
+    wednesday: "Onsdag" => "Jumatano";
+    thursday: "Torsdag" => "Alhamisi";
+    friday: "Fredag" => "Ijumaa";
+    saturday: "Laurdag" => "Jumamosi";
+    home_link: "Kyss – framsida" => "Kyss – mwanzo";
+    not_found: "Fann ikkje sida" => "Ukurasa haukupatikana";
+    back: "Tilbake" => "Rudi";
+    home: "Framsida" => "Mwanzo";
+    close: "Lukk" => "Funga";
+    refresh: "Oppdater" => "Onyesha upya";
+    retry: "Prøv igjen" => "Jaribu tena";
+    save: "Lagre" => "Hifadhi";
+    cancel: "Avbryt" => "Ghairi";
+    loading: "Hentar …" => "Inapakia …";
+    no_matches: "Ingen treff" => "Hakuna matokeo";
+
+    // Regions and access
+    norway: "Noreg" => "Norway";
+    athens: "Aten" => "Athens";
+    area: "Reiseområde" => "Eneo la safari";
+    bus_only: "Berre buss" => "Mabasi tu";
+    tfl_terms: "Vilkår for TfL-data" => "Masharti ya data ya TfL";
+    checking: "Sjekkar tilgang …" => "Inakagua ruhusa …";
+    athens_login: "Prøveversjonen av Aten krev innlogging med Authentik." => "Ili kujaribu huduma ya Athens, ingia kupitia Authentik.";
+    athens_denied: "Kontoen din har ikkje tilgang til Aten." => "Akaunti yako haina ruhusa ya kutumia huduma ya Athens.";
+    athens_closed: "Aten er ikkje opna for bruk enno." => "Huduma ya Athens bado haijafunguliwa.";
+    athens_error: "Fekk ikkje sjekka tilgangen til Aten. Prøv igjen seinare." => "Imeshindikana kuangalia ruhusa ya kutumia huduma ya Athens. Jaribu tena baadaye.";
+    login: "Logg inn med Authentik" => "Ingia kupitia Authentik";
+    logout: "Logg ut av Kyss" => "Ondoka kwenye Kyss";
+    athens_credits: "Aten · Staseis, OASA og STASY" => "Athens · Staseis, OASA na STASY";
+    athens_data: "Sanntid for buss når det finst. Metro og trikk følgjer rettleiande rutetider. Kartposisjonar merkte «Estimert» er rekna frå rutetabellen." => "Taarifa za moja kwa moja za mabasi huonyeshwa zikipatikana. Nyakati za metro na tramu ni za makadirio. Alama za «Makadirio» kwenye ramani hutegemea ratiba.";
+    stasy_times: "Rutetider hos STASY" => "Ratiba za STASY";
+
+    // Favourites
+    find_trip: "Finn ei reise" => "Tafuta safari";
+    favourites: "Favorittar" => "Vipendwa";
+    done: "Ferdig" => "Nimemaliza";
+    edit: "Rediger" => "Hariri";
+    intro: "Lagre ei reise som favoritt for å sjå neste avgang her." => "Hifadhi safari kwenye vipendwa ili uone hapa muda wa safari inayofuata.";
+    search_trip: "Søk etter ei reise" => "Tafuta safari";
+    add_favourite: "+ Ny favoritt" => "+ Ongeza kipendwa";
+    search_another: "Søk etter ei anna reise" => "Tafuta safari nyingine";
+    open_trip: "Finn reise" => "Tafuta safari";
+    remove: "Fjern" => "Ondoa";
+    new_favourite: "Ny favoritt" => "Kipendwa kipya";
+    name: "Namn" => "Jina";
+    work_example: "F.eks. 'Til jobb'" => "Mfano ‘Kwenda kazini’";
+    icon: "Ikon" => "Aikoni";
+    edit_favourite: "Rediger favoritt" => "Hariri kipendwa";
+    coming_soon: "Kjem snart …" => "Inakuja hivi karibuni …";
+    choose_icon: "Vel ikon" => "Chagua aikoni";
+    work: "Jobb" => "Kazi";
+    house: "Heim" => "Nyumbani";
+    friday_beer: "Fredagspils" => "Bia ya Ijumaa";
+    friends: "Vener" => "Marafiki";
+    stroll: "Gåtur" => "Matembezi";
+    party: "Fest" => "Sherehe";
+    shopping: "Handel" => "Ununuzi";
+    training: "Trening" => "Mazoezi";
+    hotel_hint: "Til dømes «Til hotellet»" => "Mfano «Kwenda hotelini»";
+    work_hint: "Til dømes «Til jobb»" => "Mfano «Kwenda kazini»";
+    bus_prefix: "Buss · " => "Basi · ";
+
+    // Search
+    same_area: "Vel eit reisemål i same reiseområde." => "Chagua unakoenda katika eneo hilo hilo.";
+    departures: "Avgangar" => "Safari";
+    from: "Frå" => "Kutoka";
+    to: "Til" => "Kwenda";
+    reverse: "Snu reisa" => "Geuza safari";
+    departures_from: "Sjå avgangar frå " => "Angalia safari kutoka ";
+    live_from: "Sjå sanntid frå " => "Angalia taarifa za moja kwa moja kutoka ";
+    athens_hint: "Lokal tid i Aten · Søk med greske eller latinske bokstavar" => "Saa za Athens · Tafuta kwa herufi za Kigiriki au Kilatini";
+    london_hint: "London-tid · TfL reknar ut bytetida" => "Saa za London · TfL hukokotoa muda wa kubadili usafiri";
+    show_departures: "Vis avgangar" => "Onyesha safari";
+    edit_search: "Endre søk" => "Badili utafutaji";
+    here: "Her eg er" => "Nilipo sasa";
+    london_bus: "Berre buss · London-tid · Trykk på eit stopp for sanntid" => "Mabasi tu · Saa za London · Gusa kituo kwa taarifa za moja kwa moja";
+    london_live: "London-tid · Trykk på eit stopp for sanntid" => "Saa za London · Gusa kituo kwa taarifa za moja kwa moja";
+    athens_bus: "Berre buss · Aten-tid" => "Mabasi tu · Saa za Athens";
+    athens_times: "Aten-tid · Rettleiande tider for metro og trikk. Sjekk siste avgang hos STASY." => "Saa za Athens · Nyakati za metro na tramu ni za makadirio. Angalia safari ya mwisho kwenye STASY.";
+    from_time: "Frå %d.%m. kl. %H:%M" => "Kuanzia %d/%m %H:%M";
+    next_departures: "Neste avgangar" => "Safari zinazofuata";
+    refresh_location: "Oppdater posisjon" => "Sasisha mahali nilipo";
+    past: "Tidlegare avgangar med dei meldingane som er tilgjengelege no." => "Safari zilizopita pamoja na taarifa zinazopatikana sasa.";
+    locating: "Finn posisjonen din …" => "Inatafuta mahali ulipo …";
+    loading_departures: "Hentar avgangar …" => "Inatafuta safari …";
+    min_transfer: "Minste bytetid" => "Muda wa kubadili usafiri (angalau)";
+    london_input: "Stopp, adresse eller postnummer …" => "Kituo, anwani, msimbo wa posta";
+    norway_input: "Stopp, adresse eller stad …" => "Kituo, anwani au mahali";
+    athens_input: "Søk etter stoppestad …" => "Tafuta kituo …";
+    stop_error: "Klarte ikkje hente stopp. Prøv igjen." => "Imeshindikana kupata vituo. Jaribu tena.";
+    trolley: "Trolleybuss" => "Basi la umeme";
+    address_search: "Søk på adresse" => "Tafuta kwa anwani";
+    postcode: "Postnummer" => "Msimbo wa posta";
+    bus: "Buss" => "Basi";
+    train: "Tog" => "Treni";
+    tram: "Trikk" => "Tramu";
+    boat: "Båt" => "Boti";
+    near_address: "Finn stopp ved adressa" => "Tafuta vituo karibu na anwani";
+    address_or_place: "Søk etter adresse eller stad" => "Tafuta anwani au mahali";
+
+    // Places
+    location_missing: "Fann ikkje posisjonen i dette området. Prøv med stadnamn." => "Mahali ulipo hapakupatikana katika eneo hili. Jaribu jina la mahali.";
+    places: "Adresser og stader" => "Anwani na maeneo";
+    near_first: "Prioriterer nærområdet" => "Maeneo ya karibu kwanza";
+    other_results: "Andre treff" => "Matokeo mengine";
+    nearby: "Nær meg" => "Karibu nami";
+    close_places: "Lukk adressesøk" => "Funga utafutaji wa anwani";
+    use_place: "Bruk staden og finn beste stopp for reisa" => "Tumia mahali hapa kutafuta kituo kinachofaa zaidi kwa safari";
+    finding_stops: "Finn stopp i nærleiken …" => "Inatafuta vituo vya karibu …";
+    use_place_anyway: "Klarte ikkje hente stopp. Du kan framleis bruke staden." => "Imeshindikana kupata vituo. Bado unaweza kutumia mahali hapa.";
+    no_stops: "Ingen stopp like ved. Vel staden for å søkje vidare." => "Hakuna vituo karibu. Chagua mahali hapa ili uendelee kutafuta.";
+    pick_stop: "Eller vel eit stopp · luftlinje" => "Au chagua kituo · umbali wa moja kwa moja";
+    finding_places: "Leitar etter adresser og stader …" => "Inatafuta anwani na maeneo …";
+    no_response: "Fekk ikkje svar. Prøv igjen" => "Hakuna jibu. Jaribu tena";
+    no_places: "Ingen treff. Prøv fullt gatenamn, postnummer eller stadnamn." => "Hakuna matokeo. Jaribu jina kamili la mtaa, msimbo wa posta au jina la mahali.";
+
+    // Time
+    when: "Når" => "Wakati";
+    now_chip: "⏱️ No" => "⏱️ Sasa";
+    morning: "Morgon" => "Asubuhi";
+    mid_morning: "Formiddag" => "Kabla ya adhuhuri";
+    lunch: "Lunsj" => "Mchana";
+    afternoon: "Ettermiddag" => "Alasiri";
+    after_work: "Frå jobb" => "Kutoka kazini";
+    evening: "Kveld" => "Jioni";
+    departure_time: "Avgangstid" => "Muda wa kuondoka";
+    use_now: "Bruk noverande tid" => "Tumia muda wa sasa";
+    now: "No" => "Sasa";
+    tomorrow: "I morgon" => "Kesho";
+    date: "%d.%m." => "%d/%m";
+    full_date: "%d.%m.%Y" => "%d/%m/%Y";
+
+    // Search errors
+    location_error: "Fann ikkje posisjonen din. Vel eit stopp." => "Mahali ulipo hapakupatikana. Chagua kituo.";
+    location_retry: "Fann ikkje posisjonen din. Prøv igjen." => "Mahali ulipo hapakupatikana. Jaribu tena.";
+    stop_area_error: "Vel to stopp i same reiseområde." => "Chagua vituo viwili katika eneo moja.";
+    start_error: "Klarte ikkje starte søket" => "Imeshindikana kuanza kutafuta";
+    invalid_search: "Ugyldig søk" => "Utafutaji si sahihi";
+    planner_error: "Ingen kontakt med reiseplanleggjaren. Prøv igjen." => "Imeshindikana kuwasiliana na huduma ya kupanga safari. Jaribu tena.";
+    invalid_response: "Ugyldig svar" => "Jibu si sahihi";
+    athens_expired: "Tilgangen til Aten er utløpt. Gå til framsida og logg inn på nytt." => "Muda wa ruhusa ya Athens umeisha. Rudi mwanzo na uingie tena.";
+    departure_error: "Klarte ikkje hente avgangar. Prøv igjen." => "Imeshindikana kupata safari. Jaribu tena.";
+    no_data: "Ingen reisedata. Prøv igjen." => "Hakuna taarifa za safari. Jaribu tena.";
+    read_error: "Klarte ikkje lese avgangane." => "Imeshindikana kusoma taarifa za safari.";
+    no_address_trip: "Fann inga reise til eller frå adressa. Prøv eit stopp i nærleiken." => "Hakuna safari kwenda au kutoka kwenye anwani hii. Jaribu kituo cha karibu.";
+
+    // Results, disruptions and timeline
+    foot: "Til fots" => "Kwa miguu";
+    one_change: "1 byte" => "Badiliko 1";
+    direct: "Direkte" => "Moja kwa moja";
+    cancelled: "Innstilt" => "Imefutwa";
+    advisory: "Sjå avvik" => "Angalia mabadiliko";
+    scheduled: "Rutetid" => "Ratiba";
+    under_minute: "under 1 min" => "chini ya dakika 1";
+    one_less: "eitt byte færre" => "punguza badiliko moja";
+    stale: "Søket er over ein time gammalt. Trykk på «Oppdater» for å hente nye avgangar." => "Ulitafuta zaidi ya saa moja iliyopita. Gusa «Onyesha upya» kupata safari mpya.";
+    no_trips: "Ingen reiser funne. Prøv ei anna tid." => "Hakuna safari zilizopatikana. Jaribu wakati mwingine.";
+    walk: "Gange" => "Kwa miguu";
+    passed: "Tid passert" => "Muda umepita";
+    open_trip_detail: "Vis heile reisa" => "Onyesha safari nzima";
+    map_gesture: "Bruk to fingrar på kartet" => "Tumia vidole viwili kwenye ramani";
+    full_trip: "Heile reisa" => "Safari nzima";
+    show_plan: "Vis reiseplan" => "Onyesha mpango wa safari";
+    hide_plan: "Skjul reiseplan" => "Ficha mpango wa safari";
+    route_map: "Rutekart" => "Ramani ya safari";
+    walk_to: "Gå til " => "Tembea hadi ";
+    stops: "Haldeplassar" => "Vituo";
+    arriving: "Kjem" => "Inawasili";
+    as_scheduled: "Etter ruta" => "Kulingana na ratiba";
+    departure: "Avgang" => "Kuondoka";
+    cancel_suffix: " · Innstilt" => " · Imefutwa";
+    cancel_lower: "innstilt" => "imefutwa";
+    disruption: "avvik" => "mabadiliko";
+    late_bus: "Forseinka buss på veg inn" => "Basi lililochelewa linakaribia";
+    roadwork: "Vegarbeid nær ruta" => "Matengenezo ya barabara karibu na njia";
+    nearby_alert: "Trafikkmelding nær ruta" => "Taarifa ya trafiki karibu na njia";
+    realtime: "Sanntid" => "Taarifa za sasa";
+    already_passed: "Passert" => "Imepita";
+    tfl_alert: "TfL melder avvik på denne strekninga." => "TfL imeripoti mabadiliko kwenye njia hii.";
+
+    // Transit explorer
+    pick_departure: "Vel ei tid for å sjå den enkelte bussen med sanntid." => "Chagua muda kuona taarifa za moja kwa moja za basi husika.";
+    line_map: "Linjekart" => "Ramani ya njia";
+    no_runs: "Ingen turar på denne rutedagen." => "Hakuna safari siku hii.";
+    direction: "Retning og trasé" => "Mwelekeo na njia";
+    delayed_update: "Oppdatering forseinka. Viser siste melding." => "Taarifa mpya zimechelewa. Inaonyesha taarifa ya mwisho.";
+    athens_trip_stops: "Stopp på turen · Aten-tid" => "Vituo vya safari · Saa za Athens";
+    athens_next: "Neste passeringar · Aten-tid" => "Safari zinazofuata · Saa za Athens";
+    london_next: "Neste melde stopp · London-tid" => "Vituo vinavyofuata · Saa za London";
+    london_eta: "Venta framkomst · Neste 15 minutt · London-tid" => "Makadirio ya kuwasili · Dakika 15 zijazo · Saa za London";
+    tfl_times: "Tidene frå TfL sprikjer. Stoppa er viste i linjerekkjefølgje." => "Nyakati za TfL hazilingani. Vituo vinaonyeshwa kwa mpangilio wa njia.";
+    some_platforms: "Viser eit utval av plattformene på denne stasjonen." => "Baadhi tu ya majukwaa ya kituo hiki yanaonyeshwa.";
+    estimated_bus: "Omtrentleg bussposisjon" => "Makadirio ya mahali basi lilipo";
+    estimated_tfl: "Omtrentleg posisjon frå TfL-prognosar · utan GPS" => "Makadirio ya eneo kulingana na utabiri wa TfL · bila GPS";
+    no_departures: "Ingen avgangar her no." => "Hakuna safari zinazoondoka hapa sasa.";
+    no_live_tfl: "TfL har ingen komande sanntidsmeldingar her no." => "TfL haina taarifa za moja kwa moja za safari zijazo hapa kwa sasa.";
+    tap_departures: "Trykk på eit stopp for avgangar" => "Gusa kituo kuona safari zinazoondoka";
+    tap_live: "Vanleg trasé · Trykk på eit stopp for sanntid" => "Njia ya kawaida · Gusa kituo kwa taarifa za moja kwa moja";
+    athens_line: "Linje i Aten" => "Njia ya Athens";
+    athens_run: "Tur i Aten" => "Safari ya Athens";
+    london_line: "Linje i London" => "Njia ya London";
+    london_live_title: "Sanntid i London" => "Taarifa za moja kwa moja za London";
+    stop: "Haldeplass" => "Kituo";
+    bus_departure: "Bussavgang" => "Safari ya basi";
+    bus_line: "Busslinje" => "Njia ya basi";
+    route_error: "Fann ikkje rutedata. " => "Taarifa za njia hazikupatikana. ";
+    loading_route: "Hentar rutedata …" => "Inapakia taarifa za njia …";
+    arrived: "Kom" => "Imewasili";
+    departed: "Gjekk" => "Imeondoka";
+    estimate: "Estimat" => "Makadirio";
+    at_stop: "På haldeplassen" => "Kituoni";
+    expected: "Venta" => "Inatarajiwa";
+    terminus: "Endestopp" => "Kituo cha mwisho";
+    alight_only: "berre avstiging" => "kushuka tu";
+    slow_update: "Oppdatering forseinka" => "Taarifa zimechelewa";
+    previous_five: "Siste 5 minutt" => "Dakika 5 zilizopita";
+    next_fifteen: "Neste 15 minutt" => "Dakika 15 zijazo";
+    no_buses: "Ingen bussar melde i dette tidsrommet." => "Hakuna mabasi yaliyoripotiwa kwa muda huu.";
+    too_many: "Svært mange bussar. Lista kan vere ufullstendig." => "Kuna mabasi mengi sana. Huenda orodha haijakamilika.";
+
+    // Profile
+    synced: "Profil · synkronisert" => "Wasifu · umeoanishwa";
+    syncing: "Profil · synkroniserer …" => "Wasifu · unaoanishwa …";
+    conflict: "Profil · sjå endringar" => "Wasifu · angalia mabadiliko";
+    check_sync: "Profil · sjekk synkronisering" => "Wasifu · kagua uoanishaji";
+    reauth: "Profil · logg inn på nytt" => "Wasifu · ingia tena";
+    profile: "Profil og synkronisering" => "Wasifu na uoanishaji";
+    bring_favourites: "Ta med favorittane dine" => "Beba vipendwa vyako";
+    loading_profile: "Hentar profil …" => "Inapakia wasifu …";
+    sync_intro: "Med Authentik kan du synkronisere favorittar og innstillingar mellom einingar. Du kan framleis bruke Kyss utan konto." => "Kupitia Authentik unaweza kuoanisha vipendwa na mipangilio kwenye vifaa vyako. Bado unaweza kutumia Kyss bila akaunti.";
+    merge_info: "Du har ein lagra profil. Ved samanslåing tek vi med favorittane her og brukar innstillingane frå profilen." => "Una wasifu uliohifadhiwa. Ukiunganisha, tutaongeza vipendwa vya hapa na kutumia mipangilio ya wasifu.";
+    sync_info: "Slå på synk for å lagre favorittar og innstillingar i profilen din." => "Washa uoanishaji ili kuhifadhi vipendwa na mipangilio katika wasifu wako.";
+    conflict_info: "Det er endringar på fleire einingar. Slå saman for å behalde favorittane frå begge." => "Kuna mabadiliko kwenye vifaa kadhaa. Unganisha ili kubaki na vipendwa vya vifaa vyote.";
+    profile_error: "Fekk ikkje kontakt med profilen. Favorittane er framleis på denne eininga." => "Imeshindikana kufikia wasifu. Vipendwa bado vipo kwenye kifaa hiki.";
+    profile_limit: "Profilen er for stor eller inneheld reisemål kontoen ikkje har tilgang til." => "Wasifu ni mkubwa mno au una maeneo ambayo akaunti yako haina ruhusa ya kutumia.";
+    storage_error: "Nettlesaren kunne ikkje lagre synkroniseringsvalet." => "Kivinjari hakikuweza kuhifadhi chaguo la uoanishaji.";
+    synced_info: "Favorittar og innstillingar er synkroniserte." => "Vipendwa na mipangilio vimeoanishwa.";
+    deleted_info: "Profilen er sletta frå tenaren. Favorittane er framleis på denne eininga." => "Wasifu umefutwa kwenye seva. Vipendwa bado vipo kwenye kifaa hiki.";
+    privacy: "Posisjon og søkjehistorikk blir ikkje synkroniserte. Favorittane blir verande på eininga når du loggar ut." => "Mahali ulipo na historia ya utafutaji havioanishwi. Vipendwa vitabaki kwenye kifaa ukiondoka kwenye akaunti.";
+    merge: "Slå saman og synkroniser" => "Unganisha na uoanishe";
+    enable_sync: "Slå på synkronisering" => "Washa uoanishaji";
+    use_remote_confirm: "Erstatte favorittar og innstillingar på denne eininga med profilen frå tenaren?" => "Ubadilishe vipendwa na mipangilio ya kifaa hiki kwa wasifu kutoka kwenye seva?";
+    use_remote: "Bruk berre den lagra profilen" => "Tumia wasifu uliohifadhiwa tu";
+    refresh_profile: "Oppdater profil" => "Sasisha wasifu";
+    stop_sync: "Stopp synk på denne eininga" => "Sitisha uoanishaji kwenye kifaa hiki";
+    delete_profile: "Slett profil frå tenaren" => "Futa wasifu kwenye seva";
+    delete_confirm: "Slette den felles Kyss-profilen? Lokale kopiar og Authentik-kontoen blir verande." => "Ufute wasifu wa Kyss unaotumiwa kwenye vifaa vyako? Nakala kwenye vifaa na akaunti ya Authentik zitabaki.";
+    delete_yes: "Ja, slett frå tenaren" => "Ndiyo, futa kwenye seva";
+}
+
+formatted! {
+    clock(day, time): "{day} kl. {time}" => "{day} {time}";
+    share_favourite(provider): "Når du opnar favoritten, deler Kyss posisjonen din med {provider} éin gong." => "Ukifungua kipendwa hiki, Kyss itatuma mahali ulipo kwa {provider} mara moja.";
+    share_search(provider): "Når du søkjer, deler Kyss posisjonen din med {provider} éin gong." => "Ukitafuta safari, Kyss itatuma mahali ulipo kwa {provider} mara moja.";
+    empty_favourites(area): "Du har ingen favorittar i {area} enno." => "Bado huna vipendwa katika eneo la {area}.";
+    move_up(name): "Flytt {name} opp" => "Sogeza {name} juu";
+    move_down(name): "Flytt {name} ned" => "Sogeza {name} chini";
+    remove_favourite(name): "Fjern {name} frå favorittane" => "Ondoa {name} kwenye vipendwa";
+    update_favourite(name): "Oppdater «{name}»" => "Sasisha «{name}»";
+    profile_name(name): "Profil · {name}" => "Wasifu · {name}";
+    outside(area): "Posisjonen er utanfor {area}. Endre reiseområde eller vel eit stopp." => "Uko nje ya eneo la {area}. Badili eneo la safari au chagua kituo.";
+    minutes(m): "{m} min" => "dakika {m}";
+    hours(h): "{h} t" => "saa {h}";
+    duration(h, m): "{h} t {m} min" => "saa {h} na dakika {m}";
+    changes(n): "{n} byte" => "Mabadiliko {n}";
+    planned_time(t): "Planlagt {t}" => "Ratiba {t}";
+    in_minutes(minutes): "Om {minutes} min" => "Baada ya dakika {minutes}";
+    in_time(time): "Om {time}" => "Baada ya {time}";
+    short_transfer(place): "{place} · for kort bytetid" => "{place} · muda hautoshi kubadili usafiri";
+    quick_transfer(place): "{place} · under 1 min bytetid" => "{place} · chini ya dakika 1 kubadili usafiri";
+    transfer_time(place, minutes): "{place} · {minutes} min bytetid" => "{place} · dakika {minutes} kubadili usafiri";
+    transfer_at(place): "Byte på {place}" => "Badili usafiri {place}";
+    planned_work(body): "Planlagt arbeid · {body}" => "Kazi zilizopangwa · {body}";
+    alert(time): "Trafikkmelding{time}" => "Taarifa ya trafiki{time}";
+    reported(time): " · meldt {time}" => " · iliripotiwa {time}";
+    fewer(changes): "{changes} færre byte" => "punguza mabadiliko {changes}";
+    tradeoff(saved, delay): "Tilrådd · {saved} · fram {delay} seinare" => "Pendekezo · {saved} · utafika {delay} baadaye";
+    view_line(line): "Vis linje {line}" => "Onyesha njia {line}";
+    line_time(line, time): "{line} kl. {time}" => "{line} {time}";
+    last_walk(time): " · gå\u{a0}{time}" => " · tembea\u{a0}{time}";
+    first_walk(time): "Gå {time} til " => "Tembea kwa {time} hadi ";
+    towards(s): "Mot {s}" => "Kuelekea {s}";
+    soon(label): "{label} om under 1 min" => "{label} baada ya chini ya dakika 1";
+    eta(label, minutes): "{label} om {minutes} min" => "{label} baada ya dakika {minutes}";
+    on_map(name): "Vis {name} på kartet" => "Onyesha {name} kwenye ramani";
+    line_status(line, time, status): "Linje {line} kl. {time} · {status}" => "Njia {line} {time} · {status}";
+    platform_suffix(p): " · plattform {p}" => " · jukwaa {p}";
+    other_bus(time, line, headsign, stop): "{time} · Buss {line} {headsign}{stop}" => "{time} · Basi {line} {headsign}{stop}";
+    due(planned, arrival): "Planlagt {planned} · framme {arrival}" => "Ratiba {planned} · kuwasili {arrival}";
+    every(gap): "Kvart {gap}. minutt" => "Kila dakika {gap}";
+    schedule(stop, day): "Rutetider frå {stop} · {day}" => "Ratiba kutoka {stop} · {day}";
+    via(from, to, stop): "{from} → {to} via {stop}" => "{from} → {to} kupitia {stop}";
+    variant(from, to, index): "{from} → {to} · variant {index}" => "{from} → {to} · njia mbadala {index}";
+    line_stops(from, to, count): "{from} → {to} · {count} stopp" => "{from} → {to} · vituo {count}";
+    stop_number(s): "Stopp {s}" => "Kituo {s}";
+    line_details(code): "Sjå rute og avgangar for linje {code}" => "Angalia ramani na ratiba ya njia {code}";
+    planned_label(time): "planlagt {time}" => "ratiba {time}";
+    platform(p): "plattform {p}" => "jukwaa {p}";
+    arrives(details, time): "{details} · kjem {time}" => "{details} · inawasili {time}";
+    updated(h, m, s): "Oppdatert kl. {h:02}:{m:02}:{s:02}" => "Imesasishwa {h:02}:{m:02}:{s:02}";
+    stop_count(n): "{n} stopp" => "Vituo {n}";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journey::{Connection, duration as trip_duration};
+
+    #[test]
+    fn preference_is_independent_of_the_travel_area() {
+        use Language::*;
+        assert_eq!(preferred(None, None, Some("sw-KE")), Kiswahili);
+        assert_eq!(preferred(None, Some("nn"), Some("sw-TZ")), Nynorsk);
+        assert_eq!(preferred(Some("sw"), Some("nn"), None), Kiswahili);
+        assert_eq!(preferred(Some("nn"), Some("sw"), None), Nynorsk);
+        assert_eq!(preferred(Some("xx"), Some("sw"), None), Kiswahili);
+        assert_eq!(preferred(None, None, Some("sv-SE")), Nynorsk);
+        assert_eq!(preferred(None, None, None), Nynorsk);
+    }
+
+    #[test]
+    fn travel_labels_and_data_stay_distinct() {
+        let previous = ACTIVE.replace(Language::Kiswahili);
+        assert_eq!(clock(friday(), "00:10"), "Ijumaa 00:10");
+        assert_eq!(updated(6, 4, 1), "Imesasishwa 06:04:01");
+        assert_eq!(trip_duration(3900), "saa 1 na dakika 5");
+        assert_eq!(Connection::Changes(1).label(), "Badiliko 1");
+        assert_eq!(Connection::Changes(2).label(), "Mabadiliko 2");
+        assert_eq!(stop_name("Her eg er"), "Nilipo sasa");
+        assert_eq!(stop_name("Stad · mot Victoria"), "Stad · kuelekea Victoria");
+        assert_eq!(stop_name("Søre Straume"), "Søre Straume");
+        assert_eq!(notice("Road closed".into()), "Road closed");
+        assert_eq!(
+            notice("Planlagt arbeid · Road closed".into()),
+            "Kazi zilizopangwa · Road closed"
+        );
+        assert_eq!(athens_status("Rutetid"), "Ratiba");
+        assert_eq!(athens_status("Passert"), "Imepita");
+        assert_eq!(update_favourite("Til jobb"), "Sasisha «Til jobb»");
+        ACTIVE.set(previous);
+        assert_eq!(Connection::Changes(1).label(), "1 byte");
+        assert_eq!(stop_name("Stad · mot Victoria"), "Stad · mot Victoria");
+    }
+}

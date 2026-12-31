@@ -57,7 +57,8 @@ class RouteMap extends HTMLElement {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'text-button';
-                button.textContent = 'Vis kart på tregt nett';
+                button.textContent = document.documentElement.lang === 'sw'
+                    ? 'Onyesha ramani hata mtandao ukiwa polepole' : 'Vis kart på tregt nett';
                 button.onclick = () => { this.optedIn = true; this.sync(); };
                 this.setAttribute('data-optional','');
                 this.append(button);

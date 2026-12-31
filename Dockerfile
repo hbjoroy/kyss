@@ -48,7 +48,7 @@ RUN cd frontend \
  && origin=$(sha256sum src/origin.js | cut -c1-16) \
  && mv src/origin.js "src/origin-$origin.js" \
  && sed -i "s@/src/origin[.]js@/src/origin-$origin.js@g" src/journey.rs \
- && assets=$(sha256sum sw.js public/route-layer.js public/vehicles.js public/forecast.js public/location.js | sha256sum | cut -c1-16) \
+ && assets=$(sha256sum sw.js public/map-language.js public/route-layer.js public/vehicles.js public/forecast.js public/location.js | sha256sum | cut -c1-16) \
  && sed -i "s/?v=dev/?v=$assets/g" index.html
 
 RUN touch shared/src/lib.rs && find frontend/src -name '*.rs' -exec touch {} + \

@@ -4,6 +4,7 @@ use crate::components::route_detail::RouteDetailView;
 use crate::components::traffic::{Board, BoardHighlights, observe, road_reports, same_run};
 use crate::components::transit::{Navigation, Page};
 use crate::components::trip_detail_view::FullTripViewSignal;
+use crate::i18n as msg;
 use crate::journey::{
     Connection, Departure, Segment, duration, format_time, is_delayed, segments, timestamp,
     transfer_summary,
@@ -48,17 +49,16 @@ fn common_notices(trips: &[TripPattern]) -> Vec<Notice> {
 }
 
 fn bulletin(notice: Notice, cancelled: impl Fn() -> bool + Send + Sync + 'static) -> impl IntoView {
-    let title = format!(
-        "Trafikkmelding{}",
+    let title = msg::alert(
         notice
             .published
-            .map(|t| format!(" · meldt {}", format_time(&t)))
-            .unwrap_or_default()
+            .map(|t| msg::reported(format_time(&t)))
+            .unwrap_or_default(),
     );
     view! {
         <div class="bulletin" class:cancelled=cancelled>
             <strong>{title}</strong>
-            <span>{notice.text}</span>
+            <span>{msg::notice(notice.text)}</span>
         </div>
     }
 }
@@ -70,26 +70,26 @@ pub fn JourneyResults(result: JourneyResult, stops: Option<(String, String)>) ->
     let empty = result.trip_patterns.is_empty();
     let tradeoff = result.fewer_changes().map(|(changes, extra)| {
         let delay = if extra < 60 {
-            "under 1 min".to_owned()
+            msg::under_minute().to_owned()
         } else {
             duration(extra)
         };
         let saved = if changes == 1 {
-            "eitt byte færre".to_owned()
+            msg::one_less().to_owned()
         } else {
-            format!("{changes} færre byte")
+            msg::fewer(changes)
         };
-        format!("Tilrådd · {saved} · fram {delay} seinare")
+        msg::tradeoff(&saved, &delay)
     });
     let roads = road_reports(&result.trip_patterns);
     view! {
         <Show when=move || expired.get()>
-            <p class="bulletin">"Søket er over ein time gammalt. Trykk på «Oppdater» for å hente nye avgangar."</p>
+            <p class="bulletin">{msg::stale()}</p>
         </Show>
         <BoardHighlights board=board trips=result.trip_patterns.clone() />
         {roads}
         {shared.get_value().into_iter().map(|n|bulletin(n,||false)).collect_view()}
-        {empty.then(||view!{<p class="no-results">"Ingen reiser funne. Prøv ei anna tid."</p>})}
+        {empty.then(||view!{<p class="no-results">{msg::no_trips()}</p>})}
         <div class="journey-results">
             {result.trip_patterns.into_iter().enumerate().map(|(i,pattern)| view! {
                 <TripPatternCard pattern=pattern board=board shared=shared tradeoff=tradeoff.clone().filter(|_| i==0) />
@@ -144,7 +144,7 @@ fn TripPatternCard(
         .enumerate().map(|(i,leg)|{
             let label=line_label(leg);
             let link=if let Some(page)=Page::line(leg){
-                let title=format!("Vis linje {}",leg.line.as_ref().unwrap().public_code);
+                let title=msg::view_line(&leg.line.as_ref().unwrap().public_code);
                 view!{<button class="line-link" aria-label=title on:click=move |_|nav.open(page.clone())>{label}</button>}.into_any()
             }else{view!{<span>{label}</span>}.into_any()};
             view!{ { (i>0).then_some(" → ") } {link} }
@@ -162,12 +162,8 @@ fn TripPatternCard(
         .filter(|l| (international_trip && l.mode == TransportMode::Bus) || approach.is_some())
         .and_then(|leg| {
             let page = Page::Stop(leg.from_id.clone()?);
-            let at = leg.from_name.clone();
-            let departure = format!(
-                "{} kl. {}",
-                line_label(leg),
-                format_time(&leg.expected_start)
-            );
+            let at = msg::stop_name(&leg.from_name);
+            let departure = msg::line_time(line_label(leg), format_time(&leg.expected_start));
             let alight = leg.to_name.split(" · ").next()?.to_owned();
             let walk = pattern
                 .legs
@@ -175,15 +171,12 @@ fn TripPatternCard(
                 .filter(|l| l.mode == TransportMode::Foot && connection == Connection::Direct)
                 .and_then(|l| timestamp(&l.expected_end).zip(timestamp(&l.expected_start)))
                 .map(|(end, start)| {
-                    format!(
-                        " · gå\u{a0}{}",
-                        duration((end - start) / 1000).replace(' ', "\u{a0}")
-                    )
+                    msg::last_walk(duration((end - start) / 1000).replace(' ', "\u{a0}"))
                 })
                 .unwrap_or_default();
             Some(view! {
                 <div class="bus-boarding">
-                    {approach.as_ref().map(|time|format!("Gå {time} til "))}
+                    {approach.as_ref().map(msg::first_walk)}
                     <button class="stop-link" on:click=move |_|nav.open(page.clone())>{at}</button>
                     {approach.map(|_|view!{<br/><strong>{departure}</strong>})}
                     <span>{format!(" → {alight}{walk}")}</span>
@@ -197,9 +190,9 @@ fn TripPatternCard(
             .iter()
             .find(|l| l.mode != TransportMode::Foot)
             .and_then(|l| l.destination.as_deref())
-            .map(|s| format!("Mot {s}"))
+            .map(msg::towards)
             .unwrap_or_default(),
-        Connection::Walk => "Gange".into(),
+        Connection::Walk => msg::walk().into(),
     };
     let pattern = StoredValue::new(pattern);
     let live = Memo::new(move |_| {
@@ -228,7 +221,7 @@ fn TripPatternCard(
             let aimed = first.and_then(|l| l.aimed_start.as_deref());
             let delay = aimed
                 .filter(|a| is_delayed(Some(a), start))
-                .map(|a| format!("Planlagt {}", format_time(a)));
+                .map(|a| msg::planned_time(format_time(a)));
             let schedule = !cancelled()
                 && c.is_none()
                 && first
@@ -248,7 +241,7 @@ fn TripPatternCard(
     });
     let left = Memo::new(move |_| {
         if cancelled() {
-            return "Innstilt".to_owned();
+            return msg::cancelled().to_owned();
         }
         let now = clock.0.get();
         times
@@ -265,7 +258,7 @@ fn TripPatternCard(
                     })
             })
             // A past prediction alone does not confirm an actual departure.
-            .unwrap_or_else(|| "Tid passert".into())
+            .unwrap_or_else(|| msg::passed().into())
     });
     let notices = Memo::new(move |_| {
         let mut list = pattern.with_value(|p| {
@@ -313,7 +306,7 @@ fn TripPatternCard(
                 </span>
                 <span class="trip-subtitle">
                     {move ||times.with(|t|t.delay.clone()).map(|d|view!{<span class="delayed">{d}</span>})}
-                    {move ||times.with(|t|t.schedule).then(||view!{<span class="timetable">"Rutetid"</span>})}
+                    {move ||times.with(|t|t.schedule).then(||view!{<span class="timetable">{msg::scheduled()}</span>})}
                     <span>{description}</span>
                     <Icon name="chevron" />
                 </span>
@@ -324,9 +317,9 @@ fn TripPatternCard(
                 <div class="trip-detail-section">
                     <div class="route-tools">
                         <button class="text-button" on:click=move |_| full_trip.0.set(Some(pattern.get_value()))>
-                            "Vis heile reisa"
+                            {msg::open_trip_detail()}
                         </button>
-                        <span>"Bruk to fingrar på kartet"</span>
+                        <span>{msg::map_gesture()}</span>
                     </div>
                     <RouteDetailView pattern={
                         let mut detail = pattern.get_value();

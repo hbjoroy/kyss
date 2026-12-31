@@ -1,4 +1,5 @@
 use super::{Navigation, Page, fetch, waiting};
+use crate::i18n as msg;
 use crate::journey::{format_time, is_delayed, timestamp};
 use gloo_timers::future::TimeoutFuture;
 use kyss_shared::transit::{Station, Visit};
@@ -32,20 +33,24 @@ fn visit_button(v: &Visit, previous: bool) -> impl IntoView + use<> {
         index: Some(v.index),
     };
     let label = if v.cancelled {
-        "Innstilt"
+        msg::cancelled()
     } else if v.actual {
-        if v.alight_only { "Kom" } else { "Gjekk" }
+        if v.alight_only {
+            msg::arrived()
+        } else {
+            msg::departed()
+        }
     } else if previous && v.realtime {
-        "Estimat"
+        msg::estimate()
     } else if v.arrived && !previous {
-        "På haldeplassen"
+        msg::at_stop()
     } else if v.realtime {
-        "Venta"
+        msg::expected()
     } else {
-        "Rutetid"
+        msg::scheduled()
     };
     let destination = if v.destination.trim().is_empty() || v.alight_only {
-        "Endestopp".into()
+        msg::terminus().into()
     } else {
         v.destination.clone()
     };
@@ -55,13 +60,13 @@ fn visit_button(v: &Visit, previous: bool) -> impl IntoView + use<> {
         .flatten()
         .filter(|t| t.get(..16) != v.time.get(..16));
     if v.time.get(..16) != v.scheduled.get(..16) && !v.cancelled {
-        meta.push(format!("planlagt {}", format_time(&v.scheduled)))
+        meta.push(msg::planned_label(format_time(&v.scheduled)))
     }
     if let Some(p) = &v.platform {
-        meta.push(format!("plattform {p}"))
+        meta.push(msg::platform(p))
     }
     if v.alight_only {
-        meta.push("berre avstiging".into())
+        meta.push(msg::alight_only().into())
     }
     let clock = expect_context::<crate::app::Clock>().0;
     let details = meta.join(" · ");
@@ -69,7 +74,7 @@ fn visit_button(v: &Visit, previous: bool) -> impl IntoView + use<> {
         if let Some(t) = &arrival
             && timestamp(t).is_some_and(|when| when > clock.get())
         {
-            format!("{details} · kjem {}", format_time(t))
+            msg::arrives(&details, format_time(t))
         } else {
             details.clone()
         }
@@ -78,7 +83,7 @@ fn visit_button(v: &Visit, previous: bool) -> impl IntoView + use<> {
     view! {
         <button class="visit" on:click=move |_|nav.open(page.clone())>
             <strong class="visit-time" class:delayed=delay class:struck=v.cancelled>{format_time(&v.time)}</strong>
-            <span class="line-chip">{v.code.clone()}</span>
+            <span class="line-chip">{if v.code == "Buss" {msg::bus().to_owned()} else {v.code.clone()}}</span>
             <span class="visit-label"><strong>{destination}</strong><small>{move || description.get()}</small></span>
             <crate::components::icon::Icon name="chevron" />
         </button>
@@ -131,9 +136,9 @@ pub fn StationView(id: String) -> impl IntoView {
         <Show when=move ||station.with(Option::is_some)>
             <div class="station-update" role="status">{move ||{
                 let t=received.get();
-                if failed.get() || clock.get()-t>45000 {"Oppdatering forseinka".into()}else{
+                if failed.get() || clock.get()-t>45000 {msg::slow_update().into()}else{
                     let date=js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(t as f64));
-                    format!("Oppdatert kl. {:02}:{:02}:{:02}",date.get_hours(),date.get_minutes(),date.get_seconds())
+                    msg::updated(date.get_hours(),date.get_minutes(),date.get_seconds())
                 }
             }}</div>
             {move ||visits.with(|value|value.as_ref().map(|(past,next)|{
@@ -148,23 +153,23 @@ pub fn StationView(id: String) -> impl IntoView {
                     <div class="visit-list previous">
                         <button class="previous-toggle" disabled=count==0 aria-expanded=move ||expanded.get().to_string()
                             on:click=move |_|expanded.update(|x|*x = !*x)>
-                            <span>"Siste 5 minutt"</span><span>{count}</span>
+                            <span>{msg::previous_five()}</span><span>{count}</span>
                             <crate::components::icon::Icon name="chevron" />
                         </button>
                         <div class="earlier-visits" hidden=move || !expanded.get()>
                             {past.iter().map(|v|visit_button(v,true)).collect_view()}
                         </div>
                     </div>
-                    <h2 class="transit-heading">"Neste 15 minutt"</h2>
+                    <h2 class="transit-heading">{msg::next_fifteen()}</h2>
                     <div class="visit-list">
-                        {next.is_empty().then(||view!{<p class="no-results">"Ingen bussar melde i dette tidsrommet."</p>})}
+                        {next.is_empty().then(||view!{<p class="no-results">{msg::no_buses()}</p>})}
                         {next.iter().map(|v|visit_button(v,false)).collect_view()}
                     </div>
                     {notices.into_iter().take(3).map(|text|view!{<p class="bulletin">{text}</p>}).collect_view()}
                 }
             }))}
             {move ||station.with(|s|s.as_ref().is_some_and(|s|s.truncated)).then(||view!{
-                <small>"Svært mange bussar. Lista kan vere ufullstendig."</small>
+                <small>{msg::too_many()}</small>
             })}
         </Show>
     }

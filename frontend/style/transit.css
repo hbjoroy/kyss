@@ -181,6 +181,33 @@ body:has(dialog.transit[open]) { overflow: hidden; }
 kyss-route-map[data-optional] { display: block; margin: 0 10px; }
 kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
 .forecast-map { position: relative; }
+.language-choice {
+    width: fit-content;
+    display: flex;
+    margin: 10px auto 16px;
+    padding: 3px;
+    background: #e4ecf9;
+    border-radius: 24px;
+}
+.language-choice button {
+    appearance: none;
+    border: none;
+    border-radius: 20px;
+    padding: 0 16px;
+    min-height: 40px;
+    font: inherit;
+    font-size: .86rem;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+.language-choice button[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--primary);
+    font-weight: 600;
+    box-shadow: var(--shadow);
+}
+
 .profile { text-align:center; margin-top:14px; }
 .profile > .text-button { font-size:.82rem; font-weight:500; }
 .profile-box { margin-top:8px; text-align:left; background:#fff; padding:16px; border:1px solid #dce5f2; border-radius:16px; }

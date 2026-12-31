@@ -1,4 +1,5 @@
 use crate::components::area::Area;
+use crate::i18n as msg;
 use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 use kyss_shared::TimePeriod;
 use leptos::prelude::*;
@@ -45,14 +46,14 @@ pub fn TimePicker(area: Area, selected_time: RwSignal<Option<String>>) -> impl I
 
     view! {
         <div class="time-picker">
-            <label>"Når"</label>
+            <label>{msg::when()}</label>
             <div class="time-periods">
                 <button
                     class="period-chip"
                     class:active=move || selected_time.get().is_none()
                     on:click=select_now
                 >
-                    "⏱️ No"
+                    {msg::now_chip()}
                 </button>
                 {move || {
                     let periods = app_data.data.get().time_periods;
@@ -62,8 +63,12 @@ pub fn TimePicker(area: Area, selected_time: RwSignal<Option<String>>) -> impl I
                         let start = p.start.clone();
                         let icon = p.icon.clone();
                         let name = match p.name.as_str() {
-                            "Morgen" => "Morgon".to_owned(),
-                            "Fra jobb" => "Frå jobb".to_owned(),
+                            "Morgen" | "Morgon" => msg::morning().to_owned(),
+                            "Formiddag" => msg::mid_morning().to_owned(),
+                            "Lunsj" => msg::lunch().to_owned(),
+                            "Ettermiddag" => msg::afternoon().to_owned(),
+                            "Kveld" => msg::evening().to_owned(),
+                            "Fra jobb" | "Frå jobb" => msg::after_work().to_owned(),
                             _ => p.name.clone(),
                         };
                         view! {
@@ -89,7 +94,7 @@ pub fn TimePicker(area: Area, selected_time: RwSignal<Option<String>>) -> impl I
                 <div class="time-adjust">
                     <input
                         type="time"
-                        class="time-input" aria-label="Avgangstid"
+                        class="time-input" aria-label=msg::departure_time()
                         prop:value=time_value
                         on:input=on_time_input
                     />
@@ -103,7 +108,7 @@ pub fn TimePicker(area: Area, selected_time: RwSignal<Option<String>>) -> impl I
                     <button
                         class="time-clear"
                         on:click=select_now
-                        title="Bruk noverande tid"
+                        title=msg::use_now()
                     >
                         "✕"
                     </button>

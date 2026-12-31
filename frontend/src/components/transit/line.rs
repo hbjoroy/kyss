@@ -1,5 +1,6 @@
 use super::{Navigation, Page, load, waiting};
 use crate::components::icon::Icon;
+use crate::i18n as msg;
 use kyss_shared::transit::{Departure, Pattern, Timetable};
 use leptos::prelude::*;
 use urlencoding::encode;
@@ -60,7 +61,7 @@ fn times(date: &str, pattern: &Pattern, journey: &str) -> impl IntoView + use<> 
     let groups=intervals(&pattern.departures).into_iter().map(|(items,step)|{
         if let Some(gap)=step{
             let range=format!("{} – {}",time(&items[0]),time(items.last().unwrap()));
-            let every=format!("Kvart {gap}. minutt");
+            let every=msg::every(gap);
             let chosen=items.iter().any(|item|item.journey==journey);
             view!{<details class="time-group" class:chosen=chosen>
                 <summary><strong>{range}</strong><span>{every}</span><Icon name="chevron"/></summary>
@@ -68,16 +69,16 @@ fn times(date: &str, pattern: &Pattern, journey: &str) -> impl IntoView + use<> 
             </details>}.into_any()
         }else{button(&items[0]).into_any()}
     }).collect_view();
-    let label = format!("Rutetider frå {} · {}", pattern.stops[0].name, day(date));
+    let label = msg::schedule(&pattern.stops[0].name, day(date));
     view! {<div class="times-panel">
         <h2 class="transit-heading">{label}</h2>
-        <p class="station-update">"Vel ei tid for å sjå den enkelte bussen med sanntid."</p>
+        <p class="station-update">{msg::pick_departure()}</p>
         <div class="times-grid">{groups}</div>
     </div>}
 }
 pub(super) fn day(date: &str) -> String {
     date.parse::<chrono::NaiveDate>()
-        .map(|d| d.format("%d.%m.%Y").to_string())
+        .map(|d| d.format(msg::full_date()).to_string())
         .unwrap_or_default()
 }
 
@@ -96,7 +97,7 @@ pub(super) fn stops(
         let point=format!("{},{}",s.point[0],s.point[1]);
         let compare=point.clone();
         let page=Page::Stop(s.id.clone());
-        let label=format!("Vis {} på kartet",s.name);
+        let label=msg::on_map(&s.name);
         view!{<li>
             <button class="pattern-stop" on:click=move |_|nav.open(page.clone())>
                 <span>{i+1}</span><span>{s.name.clone()}</span><Icon name="chevron"/>
@@ -107,7 +108,7 @@ pub(super) fn stops(
     }).collect_view();
     view! {<div class="pattern-stops">
         {route.map(|data|view!{
-            <kyss-route-map data-route=data data-stop-ids=ids data-services="[]" role="region" aria-label="Linjekart"
+            <kyss-route-map data-route=data data-stop-ids=ids data-services="[]" role="region" aria-label=msg::line_map()
                 on:change=move |ev|{
                     let target=event_target::<web_sys::Element>(&ev);
                     if nav.map_target(&target) { return; }
@@ -137,13 +138,13 @@ fn variant_label(patterns: &[Pattern], index: usize) -> String {
                 .iter()
                 .all(|p| !p.stops.iter().any(|other| other.name == s.name))
         }) {
-            return format!("{from} → {to} via {}", via.name);
+            return msg::via(from, to, &via.name);
         }
         if matching.iter().any(|p| p.stops.len() == stops.len()) {
-            return format!("{from} → {to} · variant {}", index + 1);
+            return msg::variant(from, to, index + 1);
         }
     }
-    format!("{from} → {to} · {} stopp", stops.len())
+    msg::line_stops(from, to, stops.len())
 }
 
 #[component]
@@ -173,9 +174,9 @@ pub(super) fn LineView(
         }).collect_view();
         view!{
             <h1 class="bus-heading"><span class="line-chip">{line.line.public_code.clone()}</span>{line.line.name.clone()}</h1>
-            {line.patterns.is_empty().then(||view!{<p class="no-results">"Ingen turar på denne rutedagen."</p>})}
+            {line.patterns.is_empty().then(||view!{<p class="no-results">{msg::no_runs()}</p>})}
             {(!line.patterns.is_empty()).then(move ||view!{
-                <label class="variant-label">"Retning og trasé"
+                <label class="variant-label">{msg::direction()}
                     <select on:change=move |ev| { if let Ok(i)=event_target_value(&ev).parse::<usize>(){
                             data.with_untracked(|v| {
                                 if let Some(first) = v.as_ref().and_then(Option::as_ref)
@@ -189,8 +190,8 @@ pub(super) fn LineView(
                     </select>
                 </label>
                 <div class="transit-tabs">
-                    <button aria-pressed=move ||(!show_times.get()).to_string() on:click=move |_|{nav.remember_line(None,false);show_times.set(false)}>"Haldeplassar"</button>
-                    <button aria-pressed=move ||show_times.get().to_string() on:click=move |_|{nav.remember_line(None,true);show_times.set(true)}>"Avgangar"</button>
+                    <button aria-pressed=move ||(!show_times.get()).to_string() on:click=move |_|{nav.remember_line(None,false);show_times.set(false)}>{msg::stops()}</button>
+                    <button aria-pressed=move ||show_times.get().to_string() on:click=move |_|{nav.remember_line(None,true);show_times.set(true)}>{msg::departures()}</button>
                 </div>
                 {move ||data.with(|value|{
                     let p=value.as_ref()?.as_ref()?.patterns.get(variant.get())?;

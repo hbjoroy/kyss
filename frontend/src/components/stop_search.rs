@@ -1,4 +1,5 @@
 use super::{area::Area, icon::Icon};
+use crate::i18n as msg;
 use kyss_shared::{Stop, athens::Suggestion};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -220,14 +221,14 @@ pub fn StopSearch(
                         has_typed.set(false);
                         here.set(choose);
                     }>
-                    <Icon name="locate" />"Her eg er"
+                    <Icon name="locate" />{msg::here()}
                     <span aria-hidden="true" hidden=move ||!is_here()>"×"</span>
                 </button>
             })}
             <input
                 type="text"
                 id=label class="stop-input" hidden=is_here disabled=is_here
-                prop:value=input_value
+                prop:value=move ||input_value.with(|v|if selection.with(Option::is_some){msg::stop_name(v)}else{v.clone()})
                 on:input=on_input
                 on:focus=on_focus
                 on:keydown=move |ev|match ev.key().as_str(){
@@ -238,14 +239,14 @@ pub fn StopSearch(
                     _=>()
                 }
                 on:blur=on_blur
-                placeholder=move ||match area.get(){Area::London=>"Stopp, adresse eller postnummer …",Area::Norway=>"Stopp, adresse eller stad …",Area::Athens=>"Søk etter stoppestad …"}
+                placeholder=move ||match area.get(){Area::London=>msg::london_input(),Area::Norway=>msg::norway_input(),Area::Athens=>msg::athens_input()}
                 autocomplete="off"
             />
             <Show when=move || show_recents.get() && !filtered_recents().is_empty()>
                 <ul class="suggestions suggestions--recents">
                     {move || {
                         filtered_recents().into_iter().map(|stop| {
-                            let name = stop.name.clone();
+                            let name = msg::stop_name(&stop.name);
                             let stop_clone = stop.clone();
                             view! {
                                 <li
@@ -265,7 +266,7 @@ pub fn StopSearch(
             <Show when=move || show_suggestions.get()>
                 <ul class="suggestions" class:address-first=address_first>
                     <Show when=move ||suggestions.with(Vec::is_empty) && (error.get() || !offer())>
-                        <li class="suggestion-item" role="status">{move || if error.get(){"Klarte ikkje hente stopp. Prøv igjen."}else{"Ingen treff"}}</li>
+                        <li class="suggestion-item" role="status">{move || if error.get(){msg::stop_error()}else{msg::no_matches()}}</li>
                     </Show>
                     {move || {
                         let mut hits = suggestions.get();
@@ -284,12 +285,12 @@ pub fn StopSearch(
                         }
                         hits.into_iter().map(|Suggestion{stop,lines}| {
                             let routes=if lines.len()>5 { format!("{} +{}", lines[..5].join(" · "), lines.len()-5) } else {lines.join(" · ")};
-                            let name = stop.name.clone();
+                            let name = msg::stop_name(&stop.name);
                             let category=if area.get()!=Area::Norway {
                                 match stop.category.as_deref(){
-                                    Some("metro")=>"Metro", Some("trolley")=>"Trolleybuss", Some("address")=>"Søk på adresse",Some("postcode")=>"Postnummer",Some("tube")=>"Tube",Some("bus")=>"Buss",Some("dlr")=>"DLR",Some("overground")=>"Overground",
-                                    Some("national-rail")=>"Tog",Some("elizabeth-line")=>"Elizabeth",Some("tram")=>"Trikk",
-                                    Some("river-bus")=>"Båt",_=>""
+                                    Some("metro")=>"Metro", Some("trolley")=>msg::trolley(), Some("address")=>msg::address_search(),Some("postcode")=>msg::postcode(),Some("tube")=>"Tube",Some("bus")=>msg::bus(),Some("dlr")=>"DLR",Some("overground")=>"Overground",
+                                    Some("national-rail")=>msg::train(),Some("elizabeth-line")=>"Elizabeth",Some("tram")=>msg::tram(),
+                                    Some("river-bus")=>msg::boat(),_=>""
                                 }
                             }else{""};
                             let stop_clone = stop.clone();
@@ -315,8 +316,8 @@ pub fn StopSearch(
                                 on:click=move |_|open_places()>
                                 <Icon name="pin"/>
                                 <span>{move||if suggestions.with(|s|s.first().is_some_and(|x|kyss_shared::places::is_place(&x.stop.id))){
-                                    "Finn stopp ved adressa"
-                                }else{"Søk etter adresse eller stad"}}
+                                    msg::near_address()
+                                }else{msg::address_or_place()}}
                                 <small>{move || format!("{} · {}",area.get().label(),area.get().provider())}</small></span>
                                 <span aria-hidden="true">"›"</span>
                             </button>

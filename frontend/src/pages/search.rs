@@ -3,6 +3,7 @@ use crate::components::area::{
     FavouritePositionNote,
 };
 use crate::components::transit::{Navigation, Page};
+use crate::i18n as msg;
 use kyss_shared::{FavouriteOrigin, JourneyOrigin, JourneyResult, Stop, TripType};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -145,7 +146,7 @@ pub fn SearchPage() -> impl IntoView {
         }
         let selected = area.get_untracked();
         if selected != Area::of(&to.id) {
-            state.set(Search::Error("Vel eit reisemål i same reiseområde.".into()));
+            state.set(Search::Error(msg::same_area().into()));
             return;
         }
         let time = selected_time.get_untracked();
@@ -286,17 +287,17 @@ pub fn SearchPage() -> impl IntoView {
                 .map(|t| t.name)
                 .unwrap_or_default()
         } else {
-            "Avgangar".into()
+            msg::departures().into()
         }
     };
 
     view! {
         <div class="search-page">
             <div class="row-heading search-nav">
-                <a class="text-button" href="/"><Icon name="back" />"Framsida"</a>
+                <a class="text-button" href="/"><Icon name="back" />{msg::home()}</a>
                 <Show when=move ||access.allowed() && !editing() && !unchanged()>
                     <button class="text-button" on:click=move |_|save_open.update(|v|*v = !*v)>
-                        <Icon name="star" />{move || if save_open.get() { "Lukk" } else { "Lagre" }}
+                        <Icon name="star" />{move || if save_open.get() { msg::close() } else { msg::save() }}
                     </button>
                 </Show>
             </div>
@@ -306,31 +307,31 @@ pub fn SearchPage() -> impl IntoView {
                 <div hidden=move ||!access.allowed()>
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
-                        <StopSearch area=area bus_only=bus_only label="Frå" here=here selection=from_stop display_value=from_display opposite_stop=to_stop />
-                        <StopSearch area=area bus_only=bus_only label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
+                        <StopSearch area=area bus_only=bus_only label=msg::from() here=here selection=from_stop display_value=from_display opposite_stop=to_stop />
+                        <StopSearch area=area bus_only=bus_only label=msg::to() selection=to_stop display_value=to_display opposite_stop=from_stop />
                     </div>
-                    <button class="swap-btn" hidden=move ||here.get() on:click=swap_stops disabled=move || !can_search() aria-label="Snu reisa">
+                    <button class="swap-btn" hidden=move ||here.get() on:click=swap_stops disabled=move || !can_search() aria-label=msg::reverse()>
                         <Icon name="swap" />
                     </button>
                 </div>
                 {move || (area.get()!=Area::Norway && to_stop.with(Option::is_none))
                     .then(||from_stop.get()).flatten().filter(|s|s.id.starts_with(kyss_shared::london::STOP)||s.id.starts_with(kyss_shared::athens::STOP)).map(|stop|view!{
                         <button type="button" class="text-button live-board" on:click=move |_|nav.open(Page::Stop(stop.id.clone()))>
-                            {if area.get()==Area::Athens{"Sjå avgangar frå "}else{"Sjå sanntid frå "}}{stop.name}
+                            {if area.get()==Area::Athens{msg::departures_from()}else{msg::live_from()}}{msg::stop_name(&stop.name)}
                         </button>
                     })}
                 <Show when=move ||here.get()>
-                    <p class="position-note">{move || format!("Når du søkjer, deler Kyss posisjonen din med {} éin gong.",area.get().provider())}</p>
+                    <p class="position-note">{move || msg::share_search(area.get().provider())}</p>
                 </Show>
                 <BusChoice area=area bus_only=bus_only />
                 {move ||view!{<TimePicker selected_time=selected_time area=area.get() />}}
                 <Show when=move ||area.get()==Area::Norway fallback=move ||view!{
-                    <p class="area-note">{move ||if area.get()==Area::Athens {"Lokal tid i Aten · Søk med greske eller latinske bokstavar"}else{"London-tid · TfL reknar ut bytetida"}}</p>
+                    <p class="area-note">{move ||if area.get()==Area::Athens {msg::athens_hint()}else{msg::london_hint()}}</p>
                 }>
                     <TransferGap min_transfer=min_transfer />
                 </Show>
                 <button class="btn btn-primary search-btn" on:click=move |_|do_search() disabled=move || !can_search()>
-                    "Vis avgangar"
+                    {msg::show_departures()}
                 </button>
                 </div>
             </div>
@@ -346,20 +347,20 @@ pub fn SearchPage() -> impl IntoView {
                             }
                             state.set(Search::Editing);
                             save_open.set(false);
-                        }>"Endre søk"</button>
+                        }>{msg::edit_search()}</button>
                     </div>
                     <div class="route-row">
                         <div class="route-labels">
-                            <div><span>"Frå"</span>
+                            <div><span>{msg::from()}</span>
                                 <Show when=move ||here.get() fallback=move ||view!{<Endpoint stop=from_stop name=from_display />}>
-                                    <strong>"Her eg er"{move ||accuracy.get().map(|m|format!(" · ±{m} m"))}</strong>
+                                    <strong>{msg::here()}{move ||accuracy.get().map(|m|format!(" · ±{m} m"))}</strong>
                                 </Show>
                             </div>
-                            <div><span>"Til"</span><Endpoint stop=to_stop name=to_display /></div>
+                            <div><span>{msg::to()}</span><Endpoint stop=to_stop name=to_display /></div>
                         </div>
                         <button class="text-button" hidden=move ||here.get() disabled=loading on:click=swap_stops
-                            aria-label="Snu reisa" title="Snu reisa">
-                            <Icon name="swap" /><span>"Snu reisa"</span>
+                            aria-label=msg::reverse() title=msg::reverse()>
+                            <Icon name="swap" /><span>{msg::reverse()}</span>
                         </button>
                     </div>
                 </div>
@@ -367,30 +368,30 @@ pub fn SearchPage() -> impl IntoView {
                     <SaveFavourite here=here.get() from=from_stop to=to_stop bus_only=only_bus() active=active_trip_type open=save_open />
                 </Show>
                 <Show when=move ||area.get()==Area::London>
-                    <p class="area-note">{move ||if only_bus() {"Berre buss · London-tid · Trykk på eit stopp for sanntid"}else{"London-tid · Trykk på eit stopp for sanntid"}}</p>
+                    <p class="area-note">{move ||if only_bus() {msg::london_bus()}else{msg::london_live()}}</p>
                 </Show>
                 <Show when=move ||area.get()==Area::Athens>
-                    <p class="area-note">{move ||if only_bus(){"Berre buss · Aten-tid"}else{"Aten-tid · Rettleiande tider for metro og trikk. Sjekk siste avgang hos STASY."}}</p>
+                    <p class="area-note">{move ||if only_bus(){msg::athens_bus()}else{msg::athens_times()}}</p>
                 </Show>
                 <div class="row-heading departure-heading">
                     <span>{move || selected_time.get()
                         .and_then(|iso| chrono::DateTime::parse_from_rfc3339(&iso).ok())
-                        .map(|d| d.format("Frå %d.%m. kl. %H:%M").to_string())
-                        .unwrap_or_else(||"Neste avgangar".to_string())}</span>
-                    <button class="text-button" disabled=move ||loading() || locating() on:click=move |_|do_search()>{move ||if here.get() {"Oppdater posisjon"}else{"Oppdater"}}</button>
+                        .map(|d| d.format(msg::from_time()).to_string())
+                        .unwrap_or_else(||msg::next_departures().to_string())}</span>
+                    <button class="text-button" disabled=move ||loading() || locating() on:click=move |_|do_search()>{move ||if here.get() {msg::refresh_location()}else{msg::refresh()}}</button>
                 </div>
                 <Show when=move || from_link.get() && selected_time.get()
                     .as_deref().and_then(crate::journey::timestamp)
                     .is_some_and(|ms| ms < js_sys::Date::now() as i64)>
-                    <p class="past-search">"Tidlegare avgangar med dei meldingane som er tilgjengelege no."</p>
+                    <p class="past-search">{msg::past()}</p>
                 </Show>
             </Show>
 
             <Show when=move ||access.allowed()>
             {move || state.with(|s| match s {
                 Search::Editing => ().into_any(),
-                Search::Locating(_) => view! { <p role="status" class="no-results">"Finn posisjonen din …"</p> }.into_any(),
-                Search::Loading => view! { <p role="status" class="no-results">"Hentar avgangar …"</p> }.into_any(),
+                Search::Locating(_) => view! { <p role="status" class="no-results">{msg::locating()}</p> }.into_any(),
+                Search::Loading => view! { <p role="status" class="no-results">{msg::loading_departures()}</p> }.into_any(),
                 Search::Error(err) => view! { <p role="alert" class="error-message">{err.clone()}</p> }.into_any(),
                 Search::Results(result) => {
                     let stops = if area.get_untracked()==Area::Norway && selected_time.get_untracked().is_none() {
@@ -411,8 +412,8 @@ fn Endpoint(stop: RwSignal<Option<Stop>>, name: RwSignal<String>) -> impl IntoVi
     let nav = expect_context::<Navigation>();
     view! {
         <Show when=move ||stop.with(|s|s.as_ref().is_some_and(|s|!kyss_shared::places::is_place(&s.id)))
-            fallback=move ||view!{<strong>{move ||name.get()}</strong>}>
-            <button class="stop-link" on:click=move |_|if let Some(point)=stop.get_untracked(){nav.open(Page::Stop(point.id))}>{move ||name.get()}</button>
+            fallback=move ||view!{<strong>{move ||name.with(|n| msg::stop_name(n))}</strong>}>
+            <button class="stop-link" on:click=move |_|if let Some(point)=stop.get_untracked(){nav.open(Page::Stop(point.id))}>{move ||name.with(|n| msg::stop_name(n))}</button>
         </Show>
     }
 }
@@ -470,17 +471,17 @@ fn SaveFavourite(
     let replace = submit.clone();
     view! {
         <div class="save-form">
-            <label for="fav-name">"Ny favoritt"</label>
-            <input class="save-name-input" id="fav-name" placeholder=if here {"Til dømes «Til hotellet»"} else {"Til dømes «Til jobb»"} bind:value=name />
+            <label for="fav-name">{msg::new_favourite()}</label>
+            <input class="save-name-input" id="fav-name" placeholder=if here {msg::hotel_hint()} else {msg::work_hint()} bind:value=name />
             {here.then(||view!{<FavouritePositionNote area=selected_area />})}
             <IconPicker icon=icon />
             <div class="save-actions">
                 <button class="btn btn-primary" disabled=move ||name.get().trim().is_empty()
-                    on:click=move |_|submit(false)>"Lagre"</button>
-                <button class="btn btn-secondary" on:click=move |_|open.set(false)>"Avbryt"</button>
+                    on:click=move |_|submit(false)>{msg::save()}</button>
+                <button class="btn btn-secondary" on:click=move |_|open.set(false)>{msg::cancel()}</button>
             </div>
             {active.get_value().map(|t| view!{
-                <button class="text-button" on:click=move |_|replace(true)>{format!("Oppdater «{}»", t.name)}</button>
+                <button class="text-button" on:click=move |_|replace(true)>{msg::update_favourite(&t.name)}</button>
             })}
         </div>
     }
@@ -501,17 +502,17 @@ fn TransferGap(min_transfer: RwSignal<u32>) -> impl IntoView {
 
     view! {
         <div class="transfer-gap">
-            <label>"Minste bytetid"</label>
+            <label>{msg::min_transfer()}</label>
             <div class="transfer-gap-control">
                 <input
-                    type="range" aria-label="Minste bytetid"
+                    type="range" aria-label=msg::min_transfer()
                     min="0"
                     max="20"
                     step="1"
                     prop:value=min_transfer
                     on:input=on_change
                 />
-                <span class="transfer-gap-value">{move || format!("{} min", min_transfer.get())}</span>
+                <span class="transfer-gap-value">{move || msg::minutes(min_transfer.get())}</span>
             </div>
         </div>
     }

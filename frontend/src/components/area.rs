@@ -1,3 +1,4 @@
+use crate::i18n as msg;
 use chrono_tz::{
     Europe::{Athens, London, Oslo},
     Tz,
@@ -55,9 +56,9 @@ impl Area {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Norway => "Noreg",
+            Self::Norway => msg::norway(),
             Self::London => "London",
-            Self::Athens => "Aten",
+            Self::Athens => msg::athens(),
         }
     }
     pub fn of(id: &str) -> Self {
@@ -97,7 +98,7 @@ pub fn AreaSwitch(area: RwSignal<Area>, on_change: Callback<Area>) -> impl IntoV
     let header = expect_context::<HeaderArea>().0;
     Effect::new(move |_| header.set(area.get()));
     view! {
-        <div class="area-picker" role="group" aria-label="Reiseområde">
+        <div class="area-picker" role="group" aria-label=msg::area()>
             {Area::ALL.into_iter().map(move |next|view!{
                 <button type="button" aria-pressed=move ||(area.get()==next).to_string()
                     on:click=move |_|{
@@ -140,7 +141,7 @@ pub fn FavouritePositionNote(area: Area) -> impl IntoView {
     let provider = area.provider();
     view! {
         <p class="position-note">
-            {format!("Når du opnar favoritten, deler Kyss posisjonen din med {provider} éin gong.")}
+            {msg::share_favourite(provider)}
         </p>
     }
 }
@@ -151,7 +152,7 @@ pub fn BusChoice(area: RwSignal<Area>, bus_only: RwSignal<bool>) -> impl IntoVie
         <Show when=move ||area.get()!=Area::Norway>
             <label class="bus-choice">
                 <input type="checkbox" bind:checked=bus_only />
-                "Berre buss"
+                {msg::bus_only()}
             </label>
         </Show>
     }
@@ -161,9 +162,9 @@ pub fn BusChoice(area: RwSignal<Area>, bus_only: RwSignal<bool>) -> impl IntoVie
 pub fn Attribution() -> impl IntoView {
     view! {
         <details class="london-credit">
-            <summary>"Powered by TfL Open Data"</summary>
-            <p>"Contains OS data © Crown copyright and database rights 2016. Geomni UK Map data © and database rights [2019]."</p>
-            <a href="https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service" target="_blank" rel="noreferrer">"Vilkår for TfL-data"</a>
+            <summary lang="en">"Powered by TfL Open Data"</summary>
+            <p lang="en">"Contains OS data © Crown copyright and database rights 2016. Geomni UK Map data © and database rights [2019]."</p>
+            <a href="https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service" target="_blank" rel="noreferrer">{msg::tfl_terms()}</a>
         </details>
     }
 }
@@ -213,19 +214,19 @@ pub fn AthensGate(access: AreaAccess) -> impl IntoView {
     view! {
         <Show when=move ||!access.allowed()>
             <section class="welcome athens-gate" role="status">
-                <h2>"Aten"</h2>
+                <h2>{msg::athens()}</h2>
                 <p>{move ||match access.status.get(){
-                    0=>"Sjekkar tilgang …",
-                    401=>"Prøveversjonen av Aten krev innlogging med Authentik.",
-                    403=>"Kontoen din har ikkje tilgang til Aten.",
-                    404=>"Aten er ikkje opna for bruk enno.",
-                    _=>"Fekk ikkje sjekka tilgangen til Aten. Prøv igjen seinare."
+                    0=>msg::checking(),
+                    401=>msg::athens_login(),
+                    403=>msg::athens_denied(),
+                    404=>msg::athens_closed(),
+                    _=>msg::athens_error()
                 }}</p>
                 <Show when=move ||access.status.get()==401>
-                    <a rel="external" class="btn btn-primary" href="/oauth2/start?area=athens">"Logg inn med Authentik"</a>
+                    <a rel="external" class="btn btn-primary" href="/oauth2/start?area=athens">{msg::login()}</a>
                 </Show>
                 <Show when=move ||access.status.get()==403>
-                    <a rel="external" href="/oauth2/sign_out" on:click=move |_|crate::components::profile::disconnect()>"Logg ut av Kyss"</a>
+                    <a rel="external" href="/oauth2/sign_out" on:click=move |_|crate::components::profile::disconnect()>{msg::logout()}</a>
                 </Show>
             </section>
         </Show>
@@ -235,12 +236,12 @@ pub fn AthensGate(access: AreaAccess) -> impl IntoView {
 pub fn AthensCredit() -> impl IntoView {
     view! {
         <details class="london-credit">
-            <summary>"Aten · Staseis, OASA og STASY"</summary>
-            <p>"Sanntid for buss når det finst. Metro og trikk følgjer rettleiande rutetider. Kartposisjonar merkte «Estimert» er rekna frå rutetabellen."</p>
-            <a href="https://www.stasy.gr/en/timetables/" rel="noreferrer" target="_blank">"Rutetider hos STASY"</a>
+            <summary>{msg::athens_credits()}</summary>
+            <p>{msg::athens_data()}</p>
+            <a href="https://www.stasy.gr/en/timetables/" rel="noreferrer" target="_blank">{msg::stasy_times()}</a>
             " · "<a href="https://telematics.oasa.gr/en/" rel="noreferrer" target="_blank">"OASA"</a>
             " · "<a href="https://staseis.gr/" rel="noreferrer" target="_blank">"Staseis"</a>
-            <p><a rel="external" href="/oauth2/sign_out" on:click=move |_|crate::components::profile::disconnect()>"Logg ut av Kyss"</a></p>
+            <p><a rel="external" href="/oauth2/sign_out" on:click=move |_|crate::components::profile::disconnect()>{msg::logout()}</a></p>
         </details>
     }
 }

@@ -1,6 +1,7 @@
 //! The secondary lookup is mounted only after the user asks for it.
 //! Disposing it also discards late results when the text or area changes.
 use super::{area::Area, icon::Icon};
+use crate::i18n as msg;
 use kyss_shared::{Position, Stop, places::Nearby};
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::{JsCast, JsValue};
@@ -85,9 +86,7 @@ pub fn PlacePicker(
             if !local.is_disposed() {
                 local.set(position.is_some());
                 if ask && position.is_none() {
-                    note.set(Some(
-                        "Fann ikkje posisjonen i dette området. Prøv med stadnamn.",
-                    ))
+                    note.set(Some(msg::location_missing()))
                 }
             } else {
                 return;
@@ -115,39 +114,39 @@ pub fn PlacePicker(
     search.run(false);
     let multiple = move || results.with(|v| matches!(v,Results::Choices(p) if p.len()>1));
     view! {
-        <section class="place-picker" aria-label="Adresser og stader">
+        <section class="place-picker" aria-label=msg::places()>
             <div class="place-tools">
                 <Show when=move||multiple() && active.with(Option::is_some)
-                    fallback=move||view!{<span>{move||if local.get() && active.with(Option::is_none) {"Prioriterer nærområdet"}else{area.label()}}</span>}>
-                    <button type="button" on:click=move |_|active.set(None)><Icon name="back"/>"Andre treff"</button>
+                    fallback=move||view!{<span>{move||if local.get() && active.with(Option::is_none) {msg::near_first()}else{area.label()}}</span>}>
+                    <button type="button" on:click=move |_|active.set(None)><Icon name="back"/>{msg::other_results()}</button>
                 </Show>
                 <Show when=move|| !local.get() && active.with(Option::is_none) && !results.with(|r|matches!(r,Results::Loading))>
-                    <button type="button" on:click=move |_|search.run(true)><Icon name="locate"/>"Nær meg"</button>
+                    <button type="button" on:click=move |_|search.run(true)><Icon name="locate"/>{msg::nearby()}</button>
                 </Show>
-                <button type="button" aria-label="Lukk adressesøk" on:click=move |_|open.set(false)>"×"</button>
+                <button type="button" aria-label=msg::close_places() on:click=move |_|open.set(false)>"×"</button>
             </div>
             <Show when=move ||note.with(Option::is_some)><p role="status">{move||note.get()}</p></Show>
             {move ||if let Some(place)=active.get(){
                 let name=place.name.clone();
                 view!{
                     <button type="button" class="place-use" on:click=move |_|choose.run(place.clone())>
-                        <Icon name="pin"/><span><strong>{name}</strong><small>"Bruk staden og finn beste stopp for reisa"</small></span><span aria-hidden="true">"›"</span>
+                        <Icon name="pin"/><span><strong>{name}</strong><small>{msg::use_place()}</small></span><span aria-hidden="true">"›"</span>
                     </button>
                     {move || match nearby.get(){
-                        None=>view!{<p role="status">"Finn stopp i nærleiken …"</p>}.into_any(),
-                        Some(Err(()))=>view!{<p role="status">"Klarte ikkje hente stopp. Du kan framleis bruke staden."</p>}.into_any(),
+                        None=>view!{<p role="status">{msg::finding_stops()}</p>}.into_any(),
+                        Some(Err(()))=>view!{<p role="status">{msg::use_place_anyway()}</p>}.into_any(),
                         Some(Ok(mut stops))=>{
                             if bus_only.get() && area==Area::London {
                                 stops.retain(|v|v.stop.category.as_deref()==Some("bus"));
                             }
                             if stops.is_empty(){
-                                return view!{<p role="status">"Ingen stopp like ved. Vel staden for å søkje vidare."</p>}.into_any()
+                                return view!{<p role="status">{msg::no_stops()}</p>}.into_any()
                             }
                             view!{
-                                <p>"Eller vel eit stopp · luftlinje"</p>
+                                <p>{msg::pick_stop()}</p>
                                 <div class="place-list">
                                     {stops.into_iter().map(|s|{
-                                        let label=s.stop.name.clone();
+                                        let label=msg::stop_name(&s.stop.name);
                                         let lines=s.lines.into_iter().take(5).collect::<Vec<_>>().join(" · ");
                                         view!{
                                             <button type="button" on:click=move |_|choose.run(s.stop.clone())>
@@ -163,9 +162,9 @@ pub fn PlacePicker(
                 }.into_any()
             }else{
                 match results.get(){
-                    Results::Loading=>view!{<p role="status">"Leitar etter adresser og stader …"</p>}.into_any(),
-                    Results::Failed=>view!{<button type="button" class="place-retry" on:click=move |_|search.run(false)>"Fekk ikkje svar. Prøv igjen"</button>}.into_any(),
-                    Results::Choices(v) if v.is_empty()=>view!{<p role="status">"Ingen treff. Prøv fullt gatenamn, postnummer eller stadnamn."</p>}.into_any(),
+                    Results::Loading=>view!{<p role="status">{msg::finding_places()}</p>}.into_any(),
+                    Results::Failed=>view!{<button type="button" class="place-retry" on:click=move |_|search.run(false)>{msg::no_response()}</button>}.into_any(),
+                    Results::Choices(v) if v.is_empty()=>view!{<p role="status">{msg::no_places()}</p>}.into_any(),
                     Results::Choices(v)=>view!{
                         <div class="place-list">
                             {v.into_iter().map(|s|{

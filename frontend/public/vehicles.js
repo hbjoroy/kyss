@@ -1,3 +1,5 @@
+import {modeName, text} from './map-language.js';
+
 // Keep position polling independent of both the map tiles and the stop times.
 // Never substitute timetable interpolation for a reported vehicle location.
 const refresh = 10_000;
@@ -73,7 +75,7 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
                         }
                     };
                     const mode = document.createElement('span');
-                    mode.textContent = p.estimated ? 'Estimert ' : p.mode + ' ';
+                    mode.textContent = p.estimated ? text('Estimert ', 'Makadirio ') : modeName(p.mode) + ' ';
                     const label = document.createElement('span');
                     button.append(mode, label);
                     controls.append(button);
@@ -87,15 +89,21 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
                 }
                 const seconds = Math.max(0, Math.floor((Date.now() - p.updated) / 1000));
                 label.textContent = (p.code || '–') + ' · ' + seconds + ' s';
-                button.title = 'Følg ' + p.mode.toLowerCase() + ' ' + p.code +
-                    ' · posisjon for ' + seconds + ' sekund sidan';
+                const mode = modeName(p.mode).toLowerCase();
+                button.title = text(
+                    `Følg ${mode} ${p.code} · posisjon for ${seconds} sekund sidan`,
+                    `Fuatilia ${mode} ${p.code} · eneo la sekunde ${seconds} zilizopita`
+                );
                 if (p.estimated) {
                     label.textContent = p.code;
-                    button.title = 'Estimert posisjon for ' + p.code + ' frå rutetabellen';
+                    button.title = text(
+                        `Estimert posisjon for ${p.code} frå rutetabellen`,
+                        `Makadirio ya eneo la ${p.code} kulingana na ratiba`
+                    );
                 }
                 button.setAttribute('aria-label', button.title);
                 pin.getElement().title = !onRun && p.mode === 'Buss'
-                    ? 'Sjå heile turen til buss ' + p.code : button.title;
+                    ? text('Sjå heile turen til buss ', 'Angalia safari nzima ya basi ') + p.code : button.title;
             }
         }
         const changed = points.length !== current.length || points.some((p, i) =>
@@ -118,9 +126,9 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
             const response = await result.json();
             if (!Array.isArray(response)) throw new Error('Invalid position response');
             reports = response;
-            status = 'Ingen sanntidsposisjon';
+            status = text('Ingen sanntidsposisjon', 'Hakuna eneo la moja kwa moja');
         } catch {
-            status = 'Posisjon utilgjengeleg';
+            status = text('Posisjon utilgjengeleg', 'Eneo halipatikani');
         } finally {
             clearTimeout(deadline);
             request = null;

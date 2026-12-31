@@ -1,3 +1,5 @@
+import {text} from './map-language.js';
+
 import {installLocation} from './location.js';
 
 // Loaded only by an expanded, visible journey. Never send a trip to a map API:
@@ -169,15 +171,15 @@ export async function drawRoute(host, legs, signal) {
     host.innerHTML = `
         <div class="route-canvas"></div>
         <div class="map-zoom">
-            <button type="button" aria-label="Zoom inn">+</button>
-            <output aria-label="Kartvisning">2D</output>
-            <button type="button" aria-label="Zoom ut">−</button>
+            <button type="button" aria-label="${text('Zoom inn', 'Kuza')}">+</button>
+            <output aria-label="${text('Kartvisning', 'Mwonekano wa ramani')}">2D</output>
+            <button type="button" aria-label="${text('Zoom ut', 'Punguza')}">−</button>
         </div>
         <div class="map-actions">
-            <button type="button" class="route-overview" hidden>Heile ruta</button>
+            <button type="button" class="route-overview" hidden>${text('Heile ruta', 'Njia nzima')}</button>
         </div>
         <details class="map-credits">
-            <summary aria-label="Kartkjelder" title="Kartkjelder">i</summary>
+            <summary aria-label="${text('Kartkjelder', 'Vyanzo vya ramani')}" title="${text('Kartkjelder', 'Vyanzo vya ramani')}">i</summary>
             <div>
                 <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>
                 <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>
@@ -207,9 +209,9 @@ export async function drawRoute(host, legs, signal) {
         maxZoom: 19, maxPitch: 54, attributionControl: false, renderWorldCopies: false,
         locale: {
             'Map.Title': 'Rutekart',
-            'CooperativeGesturesHandler.MobileHelpText': 'Bruk to fingrar for å flytte kartet',
-            'CooperativeGesturesHandler.MacHelpText': 'Hald ⌘ og rull for å zoome',
-            'CooperativeGesturesHandler.WindowsHelpText': 'Hald Ctrl og rull for å zoome'
+            'CooperativeGesturesHandler.MobileHelpText': text('Bruk to fingrar for å flytte kartet', 'Tumia vidole viwili kusogeza ramani'),
+            'CooperativeGesturesHandler.MacHelpText': text('Hald ⌘ og rull for å zoome', 'Shikilia ⌘ na usogeze gurudumu ili kukuza au kupunguza'),
+            'CooperativeGesturesHandler.WindowsHelpText': text('Hald Ctrl og rull for å zoome', 'Shikilia Ctrl na usogeze gurudumu ili kukuza au kupunguza')
         },
         pixelRatio: Math.min(devicePixelRatio, 1.5), maxTileCacheSize: 36, fadeDuration: 0
     });

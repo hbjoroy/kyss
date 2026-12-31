@@ -1,5 +1,6 @@
 //! Opt in per device. A stored baseline makes concurrent changes visible
 //! and keeps an offline edit from being silently replaced on reconnect.
+use crate::i18n as msg;
 use crate::storage::AppDataSignal;
 use kyss_shared::profile::{Profile, Snapshot};
 use leptos::prelude::*;
@@ -286,58 +287,58 @@ pub fn ProfilePanel() -> impl IntoView {
                 sync.open.update(|v|*v= !*v);
                 if sync.open.get_untracked(){sync.run(Action::Refresh)}
             }>{move||match status(){
-                Status::Synced=>"Profil · synkronisert",
-                Status::Busy=>"Profil · synkroniserer …",
-                Status::Conflict=>"Profil · sjå endringar",
-                Status::Failed | Status::Limit | Status::Local=>"Profil · sjekk synkronisering",
-                Status::Login if connected()=>"Profil · logg inn på nytt",
-                _=>"Profil og synkronisering"
+                Status::Synced=>msg::synced(),
+                Status::Busy=>msg::syncing(),
+                Status::Conflict=>msg::conflict(),
+                Status::Failed | Status::Limit | Status::Local=>msg::check_sync(),
+                Status::Login if connected()=>msg::reauth(),
+                _=>msg::profile()
             }}</button>
             <Show when=move||sync.open.get()>
               <div class="profile-box">
-                <strong>{move||sync.preview.with(|p|p.as_ref().map(|s|format!("Profil · {}",s.name)).unwrap_or_else(||"Ta med favorittane dine".into()))}</strong>
+                <strong>{move||sync.preview.with(|p|p.as_ref().map(|s|msg::profile_name(&s.name)).unwrap_or_else(||msg::bring_favourites().into()))}</strong>
                 <p role="status">{move||match status(){
-                    Status::Idle|Status::Busy=>"Hentar profil …",
-                    Status::Login=>"Med Authentik kan du synkronisere favorittar og innstillingar mellom einingar. Du kan framleis bruke Kyss utan konto.",
-                    Status::Ready if remote()=>"Du har ein lagra profil. Ved samanslåing tek vi med favorittane her og brukar innstillingane frå profilen.",
-                    Status::Ready=>"Slå på synk for å lagre favorittar og innstillingar i profilen din.",
-                    Status::Conflict=>"Det er endringar på fleire einingar. Slå saman for å behalde favorittane frå begge.",
-                    Status::Failed=>"Fekk ikkje kontakt med profilen. Favorittane er framleis på denne eininga.",
-                    Status::Limit=>"Profilen er for stor eller inneheld reisemål kontoen ikkje har tilgang til.",
-                    Status::Local=>"Nettlesaren kunne ikkje lagre synkroniseringsvalet.",
-                    Status::Synced=>"Favorittar og innstillingar er synkroniserte.",
-                    Status::Deleted=>"Profilen er sletta frå tenaren. Favorittane er framleis på denne eininga."
+                    Status::Idle|Status::Busy=>msg::loading_profile(),
+                    Status::Login=>msg::sync_intro(),
+                    Status::Ready if remote()=>msg::merge_info(),
+                    Status::Ready=>msg::sync_info(),
+                    Status::Conflict=>msg::conflict_info(),
+                    Status::Failed=>msg::profile_error(),
+                    Status::Limit=>msg::profile_limit(),
+                    Status::Local=>msg::storage_error(),
+                    Status::Synced=>msg::synced_info(),
+                    Status::Deleted=>msg::deleted_info()
                 }}</p>
-                <small>"Posisjon og søkjehistorikk blir ikkje synkroniserte. Favorittane blir verande på eininga når du loggar ut."</small>
+                <small>{msg::privacy()}</small>
                 <Show when=move||status()==Status::Login>
-                    <a class="btn btn-primary" rel="external" href="/oauth2/start">"Logg inn med Authentik"</a>
+                    <a class="btn btn-primary" rel="external" href="/oauth2/start">{msg::login()}</a>
                 </Show>
                 <Show when=move||matches!(status(),Status::Ready|Status::Conflict) && sync.preview.with(Option::is_some)>
                     <button class="btn btn-primary" on:click=move |_|sync.run(Action::Merge)>
-                        {move||if remote(){"Slå saman og synkroniser"}else{"Slå på synkronisering"}}</button>
+                        {move||if remote(){msg::merge()}else{msg::enable_sync()}}</button>
                     <Show when=remote>
                         <button class="text-button" on:click=move |_|{
-                            if sync.local().trip_types.is_empty() || window().confirm_with_message("Erstatte favorittar og innstillingar på denne eininga med profilen frå tenaren?").unwrap_or(false) {sync.run(Action::UseCloud)}
-                        }>"Bruk berre den lagra profilen"</button>
+                            if sync.local().trip_types.is_empty() || window().confirm_with_message(msg::use_remote_confirm()).unwrap_or(false) {sync.run(Action::UseCloud)}
+                        }>{msg::use_remote()}</button>
                     </Show>
                 </Show>
                 <Show when=move||matches!(status(),Status::Synced|Status::Failed|Status::Deleted|Status::Local|Status::Limit|Status::Conflict)>
-                    <button class="text-button" on:click=move |_|sync.run(Action::Refresh)>"Oppdater profil"</button>
+                    <button class="text-button" on:click=move |_|sync.run(Action::Refresh)>{msg::refresh_profile()}</button>
                 </Show>
                 <Show when=move||connected() && !busy()>
-                    <button class="text-button" on:click=move |_|stop()>"Stopp synk på denne eininga"</button>
+                    <button class="text-button" on:click=move |_|stop()>{msg::stop_sync()}</button>
                 </Show>
                 <Show when=move||remote() && !busy()>
                     <Show when=move||sync.confirm.get() fallback=move||view!{
-                        <button class="text-button" on:click=move |_|sync.confirm.set(true)>"Slett profil frå tenaren"</button>
+                        <button class="text-button" on:click=move |_|sync.confirm.set(true)>{msg::delete_profile()}</button>
                     }>
-                        <p>"Slette den felles Kyss-profilen? Lokale kopiar og Authentik-kontoen blir verande."</p>
-                        <button class="text-button" on:click=move |_|sync.run(Action::Delete)>"Ja, slett frå tenaren"</button>
-                        <button class="text-button" on:click=move |_|sync.confirm.set(false)>"Avbryt"</button>
+                        <p>{msg::delete_confirm()}</p>
+                        <button class="text-button" on:click=move |_|sync.run(Action::Delete)>{msg::delete_yes()}</button>
+                        <button class="text-button" on:click=move |_|sync.confirm.set(false)>{msg::cancel()}</button>
                     </Show>
                 </Show>
                 <Show when=move||!busy() && status()!=Status::Login>
-                    <a class="text-button" rel="external" href="/oauth2/sign_out" on:click=move |_|stop()>"Logg ut av Kyss"</a>
+                    <a class="text-button" rel="external" href="/oauth2/sign_out" on:click=move |_|stop()>{msg::logout()}</a>
                 </Show>
               </div>
             </Show>

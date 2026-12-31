@@ -1,4 +1,5 @@
 use crate::components::area::Area;
+use crate::i18n as msg;
 use chrono::{DateTime, FixedOffset};
 use gloo_timers::callback::Timeout;
 use kyss_shared::{
@@ -30,20 +31,17 @@ struct Fix {
 pub async fn current_origin(area: Area) -> Result<(JourneyOrigin, u32), String> {
     let value = read_origin().await.map_err(|e| {
         e.as_string()
-            .unwrap_or_else(|| "Fann ikkje posisjonen din. Vel eit stopp.".into())
+            .unwrap_or_else(|| msg::location_error().into())
     })?;
-    let Fix { position, accuracy } = serde_wasm_bindgen::from_value(value)
-        .map_err(|_| "Fann ikkje posisjonen din. Prøv igjen.")?;
+    let Fix { position, accuracy } =
+        serde_wasm_bindgen::from_value(value).map_err(|_| msg::location_retry())?;
     let valid = if area == Area::Athens {
         kyss_shared::athens::in_area(position)
     } else {
         position.in_area(area == Area::London)
     };
     if !valid {
-        return Err(format!(
-            "Posisjonen er utanfor {}. Endre reiseområde eller vel eit stopp.",
-            area.label()
-        ));
+        return Err(msg::outside(area.label()));
     }
     Ok((JourneyOrigin::Position(position), accuracy))
 }
@@ -68,7 +66,7 @@ pub async fn fetch_journey(
     if let JourneyOrigin::Stop(id) = &from
         && Area::of(id) != area
     {
-        return Err("Vel to stopp i same reiseområde.".into());
+        return Err(msg::stop_area_error().into());
     }
     let (count, include_geometry) = match scope {
         JourneyScope::Favourite => (3, false),
@@ -92,7 +90,7 @@ pub async fn fetch_journey(
         min_transfer_minutes: Some(transfer_minutes),
     })
     .map_err(|e| e.to_string())?;
-    let controller = web_sys::AbortController::new().map_err(|_| "Klarte ikkje starte søket")?;
+    let controller = web_sys::AbortController::new().map_err(|_| msg::start_error())?;
     let opts = web_sys::RequestInit::new();
     opts.set_method("POST");
     opts.set_body(&body.into());
@@ -105,30 +103,30 @@ pub async fn fetch_journey(
         },
         &opts,
     )
-    .map_err(|_| "Ugyldig søk")?;
+    .map_err(|_| msg::invalid_search())?;
     request
         .headers()
         .set("Content-Type", "application/json")
-        .map_err(|_| "Ugyldig søk")?;
+        .map_err(|_| msg::invalid_search())?;
     let _timeout = Timeout::new(15_000, move || controller.abort());
     let response = JsFuture::from(web_sys::window().unwrap().fetch_with_request(&request))
         .await
-        .map_err(|_| "Ingen kontakt med reiseplanleggjaren. Prøv igjen.")?
+        .map_err(|_| msg::planner_error())?
         .dyn_into::<web_sys::Response>()
-        .map_err(|_| "Ugyldig svar")?;
+        .map_err(|_| msg::invalid_response())?;
     if area == Area::Athens && matches!(response.status(), 401 | 403) {
-        return Err("Tilgangen til Aten er utløpt. Gå til framsida og logg inn på nytt.".into());
+        return Err(msg::athens_expired().into());
     }
     if !response.ok() {
-        return Err("Klarte ikkje hente avgangar. Prøv igjen.".into());
+        return Err(msg::departure_error().into());
     }
-    let json = JsFuture::from(response.json().map_err(|_| "Ugyldig svar")?)
+    let json = JsFuture::from(response.json().map_err(|_| msg::invalid_response())?)
         .await
-        .map_err(|_| "Ingen reisedata. Prøv igjen.")?;
+        .map_err(|_| msg::no_data())?;
     let result: JourneyResult =
-        serde_wasm_bindgen::from_value(json).map_err(|_| "Klarte ikkje lese avgangane.")?;
+        serde_wasm_bindgen::from_value(json).map_err(|_| msg::read_error())?;
     if result.trip_patterns.is_empty() && has_address {
-        return Err("Fann inga reise til eller frå adressa. Prøv eit stopp i nærleiken.".into());
+        return Err(msg::no_address_trip().into());
     }
     // The planner balances arrival time and transfers before limiting the list.
     Ok(result)
@@ -150,9 +148,9 @@ pub fn format_time(iso: &str) -> String {
 pub fn duration(seconds: i64) -> String {
     let minutes = (seconds.max(0) + 30) / 60;
     match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} t"),
-        (h, m) => format!("{h} t {m} min"),
+        (0, m) => msg::minutes(m),
+        (h, 0) => msg::hours(h),
+        (h, m) => msg::duration(h, m),
     }
 }
 
@@ -182,9 +180,10 @@ impl Connection {
 
     pub fn label(self) -> String {
         match self {
-            Self::Walk => "Til fots".into(),
-            Self::Direct => "Direkte".into(),
-            Self::Changes(n) => format!("{n} byte"),
+            Self::Walk => msg::foot().into(),
+            Self::Direct => msg::direct().into(),
+            Self::Changes(1) => msg::one_change().into(),
+            Self::Changes(n) => msg::changes(n),
         }
     }
 }
@@ -199,10 +198,10 @@ pub enum DepartureNote {
 impl DepartureNote {
     pub fn label(&self) -> String {
         match self {
-            Self::Cancelled => "Innstilt".into(),
-            Self::Advisory => "Sjå avvik".into(),
-            Self::Planned(t) => format!("Planlagt {t}"),
-            Self::Timetable => "Rutetid".into(),
+            Self::Cancelled => msg::cancelled().into(),
+            Self::Advisory => msg::advisory().into(),
+            Self::Planned(t) => msg::planned_time(t),
+            Self::Timetable => msg::scheduled().into(),
         }
     }
 }
@@ -251,15 +250,15 @@ impl Departure {
         }
         let minutes = left / 60_000;
         Some(match minutes {
-            0 => "No".into(),
-            1..=59 => format!("Om {minutes} min"),
+            0 => msg::now().into(),
+            1..=59 => msg::in_minutes(minutes),
             _ => {
                 let now =
                     DateTime::from_timestamp_millis(now_ms)?.with_timezone(self.time.offset());
                 match (self.time.date_naive() - now.date_naive()).num_days() {
-                    0 => format!("Om {}", duration(left / 1000)),
-                    1 => "I morgon".into(),
-                    _ => self.time.format("%d.%m.").to_string(),
+                    0 => msg::in_time(duration(left / 1000)),
+                    1 => msg::tomorrow().into(),
+                    _ => self.time.format(msg::date()).to_string(),
                 }
             }
         })
@@ -307,15 +306,13 @@ pub fn transfer_summary(legs: &[Leg]) -> String {
     rides
         .windows(2)
         .map(|pair| {
-            let place = &pair[1].from_name;
+            let place = msg::stop_name(&pair[1].from_name);
             let transfer = timestamp(&pair[1].expected_start).zip(timestamp(&pair[0].expected_end));
             match transfer {
-                Some((start, end)) if start < end => format!("{place} · for kort bytetid"),
-                Some((start, end)) if start - end < 60_000 => {
-                    format!("{place} · under 1 min bytetid")
-                }
-                Some((start, end)) => format!("{place} · {} min bytetid", (start - end) / 60_000),
-                None => format!("Byte på {place}"),
+                Some((start, end)) if start < end => msg::short_transfer(&place),
+                Some((start, end)) if start - end < 60_000 => msg::quick_transfer(&place),
+                Some((start, end)) => msg::transfer_time(&place, (start - end) / 60_000),
+                None => msg::transfer_at(&place),
             }
         })
         .collect::<Vec<_>>()

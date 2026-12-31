@@ -1,5 +1,6 @@
 use crate::app::Clock;
 use crate::components::transit::{Navigation, Page};
+use crate::i18n as msg;
 use crate::journey::{format_time, is_delayed, timestamp};
 use gloo_timers::future::TimeoutFuture;
 use kyss_shared::{BoardCall, Leg, TripPattern};
@@ -133,21 +134,21 @@ pub fn BoardHighlights(board: Board, trips: Vec<TripPattern>) -> impl IntoView {
                 let (missing,other)=update.get();
                 view!{
                     {missing.into_iter().map(|c|{
-                        let status=if c.cancelled{"innstilt"}else{"avvik"};
-                        let title=format!("Linje {} kl. {} · {status}",c.line,format_time(&c.planned));
+                        let status=if c.cancelled{msg::cancel_lower()}else{msg::disruption()};
+                        let title=msg::line_status(&c.line,format_time(&c.planned), status);
                         view!{<div class="bulletin" class:cancelled=c.cancelled><strong>{title}</strong>
                             {c.notices.into_iter().map(|n|view!{
-                                <span>{n.text}{n.published.map(|t|format!(" · meldt {}",format_time(&t)))}</span>
+                                <span>{n.text}{n.published.map(|t|msg::reported(format_time(&t)))}</span>
                             }).collect_view()}
                         </div>}
                     }).collect_view()}
                     {other.map(|c|{
-                        let stop=c.platform.map(|p|format!(" · plattform {p}")).unwrap_or_default();
-                        let heading=format!("{} · Buss {} {}{}",format_time(&c.expected),c.line,c.headsign,stop);
-                        let when=format!("Planlagt {} · framme {}",format_time(&c.planned),format_time(c.arrival.as_deref().unwrap_or_default()));
+                        let stop=c.platform.map(msg::platform_suffix).unwrap_or_default();
+                        let heading=msg::other_bus(format_time(&c.expected),&c.line,&c.headsign,stop);
+                        let when=msg::due(format_time(&c.planned),format_time(c.arrival.as_deref().unwrap_or_default()));
                         let page=Page::Run{id:c.journey,date:c.date,index:Some(c.index)};
                         view!{<button class="bulletin earlier" on:click=move |_|nav.open(page.clone())>
-                            <strong>"Forseinka buss på veg inn"</strong>
+                            <strong>{msg::late_bus()}</strong>
                             <span>{heading}</span>
                             <span>{when}</span>
                         </button>}
@@ -170,8 +171,8 @@ pub fn road_reports(trips: &[TripPattern]) -> impl IntoView + use<> {
     }
     (!reports.is_empty()).then(|| {
         let label=if reports.iter().all(|r|r.description.to_lowercase().contains("vegarbeid")){
-            "Vegarbeid nær ruta"
-        }else{"Trafikkmelding nær ruta"};
+            msg::roadwork()
+        }else{msg::nearby_alert()};
         view!{
             <details class="road-info">
                 <summary>{label} <span>" · Statens vegvesen"</span></summary>

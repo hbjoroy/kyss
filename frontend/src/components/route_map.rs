@@ -83,7 +83,7 @@ pub fn boarding_stop(legs: &[Leg]) -> Option<String> {
         });
     Some(
         serde_json::json!({
-            "point": [leg.from_lon,leg.from_lat], "name": leg.from_name, "letter": letter,
+            "point": [leg.from_lon,leg.from_lat], "name": crate::i18n::stop_name(&leg.from_name), "letter": letter,
             "london": london && (leg.mode != TransportMode::Bus || bay),
             "code": leg.line.as_ref().map(|line| &line.public_code),
             "towards": leg.destination,

@@ -1,3 +1,5 @@
+import {text} from './map-language.js';
+
 // A TfL prediction is not a GPS fix. Keep it off the reported-position path.
 export function candidate(ride, rows) {
     const matches = rows.filter(row => row.line === ride.line && row.stop === ride.from &&
@@ -103,8 +105,8 @@ export function trackEstimate(host, map, lib, signal, decode, locate, display, r
         const point = pointAt(path,prediction,now,progress);
         if (!point) return clear();
         progress = Math.max(progress,Math.min(1,1-(prediction.arrival_ms-now)/prediction.travel_ms));
-        const label = 'Om lag · ' + active.code;
-        const tip = 'Estimert frå TfL · ' + prediction.previous + ' → ' + prediction.next;
+        const label = text('Om lag · ', 'Takriban · ') + active.code;
+        const tip = text('Estimert frå TfL · ', 'Makadirio ya TfL · ') + prediction.previous + ' → ' + prediction.next;
         if (!pin) {
             const node = document.createElement('div');
             node.className = 'vehicle-marker forecast-marker';
@@ -131,7 +133,7 @@ export function trackEstimate(host, map, lib, signal, decode, locate, display, r
             button.dataset.trip = active.id;
             button.textContent = label;
             button.title = tip;
-            button.setAttribute('aria-label', 'Følg buss ' + active.code + '. ' + tip);
+            button.setAttribute('aria-label', text('Følg buss ', 'Fuatilia basi ') + active.code + '. ' + tip);
             lastKey = key;
         }
         last = {id:active.id, point, estimated:true};

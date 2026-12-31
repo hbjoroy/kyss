@@ -1,4 +1,5 @@
 use super::{Navigation, Page, fetch, line::stops, load, waiting};
+use crate::i18n as msg;
 use crate::{
     components::{
         area::{AthensCredit, Attribution},
@@ -36,12 +37,14 @@ fn visit(r: &Arrival, vehicle: bool) -> impl IntoView + use<> {
     };
     let platform = match r.platform.as_str() {
         "" => String::new(),
-        s if s.len() <= 3 => format!("Stopp {s}"),
+        s if s.len() <= 3 => msg::stop_number(s),
         s => s.to_string(),
     };
     let meta = [
         platform.as_str(),
-        if vehicle && !r.stop.starts_with(kyss_shared::athens::STOP) {
+        if r.stop.starts_with(kyss_shared::athens::STOP) {
+            msg::athens_status(&r.location)
+        } else if vehicle {
             ""
         } else {
             &r.location
@@ -101,7 +104,7 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
         })
     });
     view! {
-        <Show when=move ||stale.get()><p class="bulletin">"Oppdatering forseinka. Viser siste melding."</p></Show>
+        <Show when=move ||stale.get()><p class="bulletin">{msg::delayed_update()}</p></Show>
         {move ||data.with(|v|{
             let Some(Some(b))=v else{return waiting(v.is_some())};
             let inconsistent = !athens && vehicle && b.arrivals.windows(2).any(|w|
@@ -111,26 +114,26 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
             let chip=first.filter(|_|vehicle).map(|r|{
                 let to=b.arrivals.last().map(|s|s.stop.clone()).unwrap_or_default();
                 let line=Page::CityLine{id:r.line.clone(),from:r.stop.clone(),to};
-                let label=format!("Vis linje {}",r.code);
+                let label=msg::view_line(&r.code);
                 view!{<button class="line-chip" aria-label=label on:click=move |_|nav.open(line.clone())>{r.code.clone()}</button>}
             });
             let location=first.filter(|_|vehicle && !athens).map(|r|r.location.clone()).filter(|s|!s.is_empty());
             view!{
                 <h1 class="bus-heading">{chip}{heading.to_owned()}</h1>
-                <p class="station-update">{if athens{if vehicle{"Stopp på turen · Aten-tid"}else{"Neste passeringar · Aten-tid"}}else if vehicle{"Neste melde stopp · London-tid"}else{"Venta framkomst · Neste 15 minutt · London-tid"}}</p>
-                {inconsistent.then(||view!{<p class="station-update">"Tidene frå TfL sprikjer. Stoppa er viste i linjerekkjefølgje."</p>})}
+                <p class="station-update">{if athens{if vehicle{msg::athens_trip_stops()}else{msg::athens_next()}}else if vehicle{msg::london_next()}else{msg::london_eta()}}</p>
+                {inconsistent.then(||view!{<p class="station-update">{msg::tfl_times()}</p>})}
                 {location.map(|s|view!{<p class="live-location">{s}</p>})}
-                {b.partial.then(||view!{<p class="station-update">"Viser eit utval av plattformene på denne stasjonen."</p>})}
+                {b.partial.then(||view!{<p class="station-update">{msg::some_platforms()}</p>})}
             }.into_any()
         })}
         <Show when=move ||estimate.with(Option::is_some)>
             <div class="forecast-map">
-                <kyss-route-map role="region" aria-label="Omtrentleg bussposisjon"
+                <kyss-route-map role="region" aria-label=msg::estimated_bus()
                     data-estimate=move || estimate.with(|e|serde_json::to_string(e).unwrap_or_default())
                     data-code=move || data.with(|v|v.as_ref().and_then(|v|v.as_ref()).and_then(|b|b.arrivals.first()).map(|a|a.code.clone()).unwrap_or_default())
                     data-route="[]" data-services="[]" />
                 <div class="forecast-caption">
-                    <strong>"Omtrentleg posisjon frå TfL-prognosar · utan GPS"</strong>
+                    <strong>{msg::estimated_tfl()}</strong>
                     {move ||estimate.with(|e|e.as_ref().map(|e|format!("{} → {}",e.previous,e.next)))}
                 </div>
             </div>
@@ -139,7 +142,7 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
             let b=v.as_ref()?.as_ref()?;
             Some(view!{
                 <div class="visit-list">
-                    {b.arrivals.is_empty().then(||view!{<p class="no-results">{if athens{"Ingen avgangar her no."}else{"TfL har ingen komande sanntidsmeldingar her no."}}</p>})}
+                    {b.arrivals.is_empty().then(||view!{<p class="no-results">{if athens{msg::no_departures()}else{msg::no_live_tfl()}}</p>})}
                     {b.arrivals.iter().map(|r|visit(r,vehicle)).collect_view()}
                 </div>
             })
@@ -171,13 +174,13 @@ pub(super) fn RouteView(id: String, from: String, to: String) -> impl IntoView {
             <option value=i.to_string() selected=i==initial>{r.name.clone()}</option>
         }).collect_view();
         view!{
-            <h1 class="bus-heading"><span class="line-chip">{line.code.clone()}</span>{if athens{"Aten"}else{"London"}}</h1>
-            <label class="variant-label">"Retning og trasé"
+            <h1 class="bus-heading"><span class="line-chip">{line.code.clone()}</span>{if athens{msg::athens()}else{"London"}}</h1>
+            <label class="variant-label">{msg::direction()}
                 <select on:change=move |ev| {if let Ok(i)=event_target_value(&ev).parse::<usize>(){variant.set(i)}}>
                     {options}
                 </select>
             </label>
-            <p class="station-update">{if athens{"Trykk på eit stopp for avgangar"}else{"Vanleg trasé · Trykk på eit stopp for sanntid"}}</p>
+            <p class="station-update">{if athens{msg::tap_departures()}else{msg::tap_live()}}</p>
             {move ||data.with(|result|{
                 let r=result.as_ref()?.as_ref()?.routes.get(variant.get())?;
                 Some(stops(&r.stops,r.path.as_deref()))

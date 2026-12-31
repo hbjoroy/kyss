@@ -3,6 +3,7 @@ use crate::components::{
     icon::Icon,
     trip_type_card::TripTypeCard,
 };
+use crate::i18n as msg;
 use crate::storage::AppDataSignal;
 use leptos::prelude::*;
 
@@ -37,13 +38,13 @@ pub fn HomePage() -> impl IntoView {
     view! {
         <section>
             <div class="row-heading">
-                <h1>{move ||if app.data.with(|d|d.trip_types.is_empty()) {"Finn ei reise"} else {"Favorittar"}}</h1>
+                <h1>{move ||if app.data.with(|d|d.trip_types.is_empty()) {msg::find_trip()} else {msg::favourites()}}</h1>
                 <Show when=has_trips>
                     <button class="text-button" on:click=move |_| editing.update(|v| *v = !*v)>
                         {move || if editing.get() {
-                            view!{ <Icon name="check" />"Ferdig" }
+                            view!{ <Icon name="check" />{msg::done()} }
                         } else {
-                            view!{ <Icon name="edit" />"Rediger" }
+                            view!{ <Icon name="edit" />{msg::edit()} }
                         }}
                     </button>
                 </Show>
@@ -54,12 +55,12 @@ pub fn HomePage() -> impl IntoView {
             <Show when=has_trips fallback=move ||view!{
                 <div class="welcome">
                     <p>{move ||if app.data.with(|d|d.trip_types.is_empty()) {
-                        "Lagre ei reise som favoritt for å sjå neste avgang her.".to_owned()
+                        msg::intro().to_owned()
                     } else {
-                        format!("Du har ingen favorittar i {} enno.",area.get().label())
+                        msg::empty_favourites(area.get().label())
                     }}</p>
-                    <a class="btn btn-primary" href="/search"><Icon name="search" />"Søk etter ei reise"</a>
-                    <a class="text-button" href="/trip-type/new">"+ Ny favoritt"</a>
+                    <a class="btn btn-primary" href="/search"><Icon name="search" />{msg::search_trip()}</a>
+                    <a class="text-button" href="/trip-type/new">{msg::add_favourite()}</a>
                 </div>
             }>
                 <div class="favourites">
@@ -69,13 +70,14 @@ pub fn HomePage() -> impl IntoView {
                     />
                 </div>
                 <Show when=move || editing.get()>
-                    <a class="text-button new-favourite" href="/trip-type/new">"+ Ny favoritt"</a>
+                    <a class="text-button new-favourite" href="/trip-type/new">{msg::add_favourite()}</a>
                 </Show>
-                <a href="/search" class="btn other-search"><Icon name="search" />"Søk etter ei anna reise"</a>
+                <a href="/search" class="btn other-search"><Icon name="search" />{msg::search_another()}</a>
             </Show>
             </Show>
         </section>
         <crate::components::profile::ProfilePanel/>
+        <crate::i18n::LanguageSwitch/>
         <Show when=move ||area.get()==Area::Athens && access.allowed()><AthensCredit/></Show>
         <Show when=move ||area.get()==Area::London && has_trips()><Attribution/></Show>
     }

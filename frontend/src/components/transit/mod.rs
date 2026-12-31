@@ -1,5 +1,6 @@
 //! A fragment keeps the original search, scroll position and expanded card mounted.
 //! The browser's Back button retraces stop → bus → line just like the toolbar.
+use crate::i18n as msg;
 mod line;
 mod london;
 mod run;
@@ -157,14 +158,14 @@ impl Page {
     fn title(&self) -> &'static str {
         match self {
             Self::CityLine { id, .. } if id.starts_with(kyss_shared::athens::LINE) => {
-                "Linje i Aten"
+                msg::athens_line()
             }
-            Self::CityVehicle(id) if id.starts_with(kyss_shared::athens::RUN) => "Tur i Aten",
-            Self::CityLine { .. } => "Linje i London",
-            Self::CityVehicle(_) => "Sanntid i London",
-            Self::Stop(_) => "Haldeplass",
-            Self::Run { .. } => "Bussavgang",
-            Self::Line { .. } => "Busslinje",
+            Self::CityVehicle(id) if id.starts_with(kyss_shared::athens::RUN) => msg::athens_run(),
+            Self::CityLine { .. } => msg::london_line(),
+            Self::CityVehicle(_) => msg::london_live_title(),
+            Self::Stop(_) => msg::stop(),
+            Self::Run { .. } => msg::bus_departure(),
+            Self::Line { .. } => msg::bus_line(),
         }
     }
 }
@@ -296,9 +297,9 @@ pub fn Explorer() -> impl IntoView {
             <dialog node_ref=dialog class="transit" aria-label=title
                 on:cancel=move |ev: web_sys::Event|{ev.prevent_default();nav.leave(false)}>
                 <div class="transit-toolbar">
-                    <button class="text-button" on:click=move |_|nav.leave(false)><Icon name="back"/>"Tilbake"</button>
+                    <button class="text-button" on:click=move |_|nav.leave(false)><Icon name="back"/>{msg::back()}</button>
                     <strong>{title}</strong>
-                    <button class="text-button" on:click=move |_|nav.leave(true)>"Lukk"</button>
+                    <button class="text-button" on:click=move |_|nav.leave(true)>{msg::close()}</button>
                 </div>
                 <div class="transit-content">
                     {access.map(|access|view!{<crate::components::area::AthensGate access=access/>})}
@@ -343,10 +344,10 @@ fn load<T: DeserializeOwned + Send + Sync + 'static>(url: String) -> ReadSignal<
 fn waiting(failed: bool) -> AnyView {
     if failed {
         let nav = expect_context::<Navigation>();
-        view!{<p role="alert" class="error-message">"Fann ikkje rutedata. "
-            <button class="text-button" on:click=move |_|{nav.0.update(|_|{}); }>"Prøv igjen"</button></p>}.into_any()
+        view!{<p role="alert" class="error-message">{msg::route_error()}
+            <button class="text-button" on:click=move |_|{nav.0.update(|_|{}); }>{msg::retry()}</button></p>}.into_any()
     } else {
-        view! {<p class="no-results" role="status">"Hentar rutedata …"</p>}.into_any()
+        view! {<p class="no-results" role="status">{msg::loading_route()}</p>}.into_any()
     }
 }
 #[cfg(test)]

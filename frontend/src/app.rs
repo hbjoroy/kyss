@@ -1,3 +1,4 @@
+use crate::i18n as msg;
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::spawn_local_scoped_with_cancellation;
@@ -21,9 +22,15 @@ fn clock_label(ms: i64, area: Area) -> String {
     };
     let d = now.with_timezone(&area.zone());
     let day = [
-        "Søndag", "Måndag", "Tysdag", "Onsdag", "Torsdag", "Fredag", "Laurdag",
+        msg::sunday(),
+        msg::monday(),
+        msg::tuesday(),
+        msg::wednesday(),
+        msg::thursday(),
+        msg::friday(),
+        msg::saturday(),
     ][d.weekday().num_days_from_sunday() as usize];
-    format!("{day} kl. {}", d.format("%H:%M"))
+    msg::clock(day, d.format("%H:%M"))
 }
 
 #[component]
@@ -47,7 +54,7 @@ fn AppHeader() -> impl IntoView {
                 </Show>
                 <div class="harbour"></div>
             </div>
-            <a href="/" class="logo" aria-label="Kyss – framsida">
+            <a href="/" class="logo" aria-label=msg::home_link()>
                 <Icon name="back" />"Kyss"
             </a>
             <div class="day">{label}</div>
@@ -79,7 +86,7 @@ pub fn App() -> impl IntoView {
         <Router>
             <AppHeader />
             <main>
-                <Routes fallback=|| view! { <p>"Fann ikkje sida"</p> }>
+                <Routes fallback=|| view! { <p>{msg::not_found()}</p> }>
                     <Route path=path!("/") view=pages::home::HomePage />
                     <Route path=path!("/search") view=pages::search::SearchPage />
                     <Route path=path!("/trip-type/new") view=pages::trip_type::TripTypeNewPage />

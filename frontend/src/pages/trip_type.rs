@@ -3,6 +3,7 @@ use crate::components::area::{
     FavouritePositionNote,
 };
 use crate::components::icon::IconPicker;
+use crate::i18n as msg;
 use kyss_shared::{FavouriteOrigin, Stop};
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
@@ -60,12 +61,12 @@ pub fn TripTypeNewPage() -> impl IntoView {
 
     view! {
         <div class="trip-type-page">
-            <h2>"Ny favoritt"</h2>
+            <h2>{msg::new_favourite()}</h2>
             <div class="form-group">
-                <label for="name">"Namn"</label>
+                <label for="name">{msg::name()}</label>
                 <input
                     id="name" type="text"
-                    placeholder="F.eks. 'Til jobb'"
+                    placeholder=msg::work_example()
                     prop:value=name
                     on:input=move |ev| {
                         let target = ev.target().unwrap();
@@ -75,21 +76,21 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 />
             </div>
             <div class="form-group">
-                <label>"Ikon"</label>
+                <label>{msg::icon()}</label>
                 <IconPicker icon=icon />
             </div>
             <AreaPicker area=area here=here from=from_stop to=to_stop origin=from_display destination=to_display />
             <AthensGate access=access/>
             <div hidden=move ||!access.allowed()>
-            <StopSearch area=area bus_only=bus_only here=here opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
-            <StopSearch area=area bus_only=bus_only opposite_stop=from_stop label="Til" selection=to_stop display_value=to_display />
+            <StopSearch area=area bus_only=bus_only here=here opposite_stop=to_stop label=msg::from() selection=from_stop display_value=from_display />
+            <StopSearch area=area bus_only=bus_only opposite_stop=from_stop label=msg::to() selection=to_stop display_value=to_display />
             <Show when=move ||here.get()><FavouritePositionNote area=area.get() /></Show>
             <BusChoice area=area bus_only=bus_only />
             <Show when=move ||area.get()==Area::London><Attribution/></Show>
             <Show when=move ||area.get()==Area::Athens><AthensCredit/></Show>
             <div class="form-actions">
-                <button class="btn btn-primary" disabled=invalid on:click=save>"Lagre"</button>
-                <a href="/" class="btn btn-secondary">"Avbryt"</a>
+                <button class="btn btn-primary" disabled=invalid on:click=save>{msg::save()}</button>
+                <a href="/" class="btn btn-secondary">{msg::cancel()}</a>
             </div>
             </div>
         </div>
@@ -100,9 +101,9 @@ pub fn TripTypeNewPage() -> impl IntoView {
 pub fn TripTypeEditPage() -> impl IntoView {
     view! {
         <div class="trip-type-page">
-            <h2>"Rediger favoritt"</h2>
-            <p>"Kjem snart …"</p>
-            <a href="/" class="btn btn-secondary">"Tilbake"</a>
+            <h2>{msg::edit_favourite()}</h2>
+            <p>{msg::coming_soon()}</p>
+            <a href="/" class="btn btn-secondary">{msg::back()}</a>
         </div>
     }
 }

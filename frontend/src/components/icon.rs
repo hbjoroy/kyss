@@ -1,17 +1,20 @@
+use crate::i18n as msg;
 use leptos::prelude::*;
 
 /// The saved emoji is still the storage key, including for older favourites.
-pub const FAVOURITE_ICONS: [(&str, &str); 9] = [
-    ("🚌", "Buss"),
-    ("🏢", "Jobb"),
-    ("🏠", "Heim"),
-    ("🍺", "Fredagspils"),
-    ("👫", "Vener"),
-    ("🚶", "Gåtur"),
-    ("🎉", "Fest"),
-    ("🛒", "Handel"),
-    ("🏋️", "Trening"),
-];
+fn favourite_icons() -> [(&'static str, &'static str); 9] {
+    [
+        ("🚌", msg::bus()),
+        ("🏢", msg::work()),
+        ("🏠", msg::house()),
+        ("🍺", msg::friday_beer()),
+        ("👫", msg::friends()),
+        ("🚶", msg::stroll()),
+        ("🎉", msg::party()),
+        ("🛒", msg::shopping()),
+        ("🏋️", msg::training()),
+    ]
+}
 
 #[component]
 pub fn Icon(#[prop(into)] name: String) -> impl IntoView {
@@ -72,8 +75,8 @@ pub fn FavouriteIcon(#[prop(into)] name: String) -> impl IntoView {
 #[component]
 pub fn IconPicker(icon: RwSignal<String>) -> impl IntoView {
     view! {
-        <div class="icon-picker" role="group" aria-label="Vel ikon">
-            {FAVOURITE_ICONS.into_iter().map(|(key,label)| view! {
+        <div class="icon-picker" role="group" aria-label=msg::choose_icon()>
+            {favourite_icons().into_iter().map(|(key,label)| view! {
                 <button class="icon-btn" title=label aria-label=label
                     aria-pressed=move || (icon.get()==key).to_string()
                     class:selected=move || icon.get()==key

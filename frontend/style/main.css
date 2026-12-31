@@ -594,6 +594,7 @@ main { padding: 12px 17px; }
 .route-labels > div { display: flex; }
 .route-labels > div + div { margin-top: 5px; }
 .route-labels span { flex: 0 0 35px; color: var(--text-secondary); font-weight: 400; }
+:lang(sw) .route-labels span { flex-basis: 4.25rem; }
 .departure-heading { margin: 7px 0 1px; font-size: .9rem; font-weight: 600; }
 .past-search { margin: 0 0 10px; font-size: .85rem; color: var(--text-secondary); }
 .save-form { margin-top: 12px; }
@@ -667,6 +668,10 @@ main { padding: 12px 17px; }
 .journey-track .gap { height: 4px; min-width: 8px; background: #8595ab; }
 .trip-notes { font-size: .85rem; color: var(--text-secondary); }
 .trip-notes > :first-child { color: var(--primary); font-weight: 600; }
+:lang(sw) .trip-notes > :nth-child(2) { max-width: 6rem; text-align: center; text-wrap: balance; }
+:lang(sw) .trip-notes > :first-child { text-wrap: balance; }
+:lang(sw) .next-departure { max-width: 42%; text-wrap: balance; }
+:lang(sw) .period-chip { padding-inline: 9px; }
 .lines { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .trip-subtitle {
     display: flex; align-items: center; gap: 8px; margin-top: 5px;

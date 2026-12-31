@@ -1,3 +1,4 @@
+use crate::i18n as msg;
 use crate::journey::{duration, format_time};
 use kyss_shared::TripPattern;
 use leptos::prelude::*;
@@ -28,12 +29,12 @@ pub fn TripDetailView(pattern: TripPattern) -> impl IntoView {
     let summary = format!("{start} → {end} · {duration}");
 
     view! {
-        <div class="trip-detail-fullview" role="dialog" aria-label="Heile reisa" aria-modal="true">
+        <div class="trip-detail-fullview" role="dialog" aria-label=msg::full_trip() aria-modal="true">
             <div class="trip-detail-toolbar">
                 <button
                     class="trip-detail-close"
                     on:click=move |_| signal.0.set(None)
-                    title="Lukk" aria-label="Lukk"
+                    title=msg::close() aria-label=msg::close()
                 >
                     "✕"
                 </button>

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {upcoming, freshPositions} from '../public/vehicles.js';
+import {modeName} from '../public/map-language.js';
 import {readOrigin, placeFocus} from '../src/origin.js';
 
 test('place bias needs permission and exposes only a coarse area', async () => {
@@ -176,5 +177,23 @@ test('missing access, stale or inaccurate fixes cannot become search origins', a
             ok({timestamp:Date.now()-age, coords:{latitude:51.48,longitude:-.19,accuracy}});
         }};
         await assert.rejects(readOrigin(geo),/usikker/);
+    }
+});
+
+test('map modes and location prompts follow the UI language without changing trip keys', async () => {
+    const prev = globalThis.document;
+    try {
+        globalThis.document = {documentElement:{lang:'sw'}};
+        assert.equal(modeName('Buss'), 'Basi');
+        assert.equal(modeName('Trikk'), 'Tramu');
+        assert.equal(modeName('Metro'), 'Metro');
+        await assert.rejects(readOrigin(null), /Kivinjari hiki/);
+        await assert.rejects(readOrigin({getCurrentPosition: (_, fail) => fail({code:1})}), /Ruhusu Kyss/);
+        globalThis.document.documentElement.lang = 'nn';
+        assert.equal(modeName('Buss'), 'Buss');
+        await assert.rejects(readOrigin(null), /Denne nettlesaren/);
+    } finally {
+        if (prev === undefined) delete globalThis.document;
+        else globalThis.document = prev;
     }
 });

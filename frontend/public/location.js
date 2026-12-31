@@ -1,3 +1,5 @@
+import {text} from './map-language.js';
+
 // Device fixes belong to one visible map. The only coordinate upload is the
 // explicitly confirmed, one-shot walk request below.
 const earth = 40075017;
@@ -24,8 +26,8 @@ export function watchTraveller(geo, signal, update, fail) {
     function error(e) {
         if (signal.aborted) return;
         stop();
-        fail(e?.code === 1 ? 'Gje Kyss tilgang til posisjon i nettlesaren.' :
-            'Fann ikkje posisjonen. Prøv på nytt.');
+        fail(e?.code === 1 ? text('Gje Kyss tilgang til posisjon i nettlesaren.', 'Ruhusu Kyss kupata mahali ulipo katika kivinjari.') :
+            text('Fann ikkje posisjonen. Prøv på nytt.', 'Mahali ulipo hapakupatikana. Jaribu tena.'));
     }
     try {
         geo ??= globalThis.navigator?.geolocation;
@@ -64,9 +66,9 @@ export function installLocation({host, map, lib, signal, legs, decodePath, enter
                 <path d="M12 1v4m0 14v4M1 12h4m14 0h4"/><circle cx="12" cy="12" r="8"/>
                 <circle cx="12" cy="12" r="3" fill="currentColor"/>
             </svg>
-            <span>Vis meg</span>
+            <span>${text('Vis meg', 'Nionyeshe')}</span>
         </button>
-        <button type="button" class="end-location" hidden aria-label="Slå av posisjon" title="Slå av posisjon">×</button>`);
+        <button type="button" class="end-location" hidden aria-label="${text('Slå av posisjon', 'Zima ufuatiliaji wa eneo')}" title="${text('Slå av posisjon', 'Zima ufuatiliaji wa eneo')}">×</button>`);
     const locate = actions.querySelector('.find-me');
     const label = locate.querySelector('span');
     const close = actions.querySelector('.end-location');
@@ -76,11 +78,11 @@ export function installLocation({host, map, lib, signal, legs, decodePath, enter
     panel.innerHTML = `
         <div class="walk-main">
             <div class="walk-destination"><strong></strong><span></span></div>
-            <button type="button" class="walk-request" hidden>Gangrute</button>
+            <button type="button" class="walk-request" hidden>${text('Gangrute', 'Njia ya kutembea')}</button>
         </div>
         <div class="walk-confirm" hidden>
-            <span>Dele posisjonen din med TfL via Kyss for denne gangruta?</span>
-            <button type="button">Avbryt</button><button type="button">Ja, hent</button>
+            <span>${text('Dele posisjonen din med TfL via Kyss for denne gangruta?', 'Je, Kyss itume mahali ulipo kwa TfL ili kupata njia ya kutembea?')}</span>
+            <button type="button">${text('Avbryt', 'Ghairi')}</button><button type="button">${text('Ja, hent', 'Ndiyo, tafuta')}</button>
         </div>
         <div class="walk-note" role="status"></div>`;
     host.append(panel);
@@ -96,7 +98,7 @@ export function installLocation({host, map, lib, signal, legs, decodePath, enter
     if (target) {
         sign.textContent = target.letter || '●';
         sign.title = name.textContent = target.name;
-        direction.textContent = [target.code, target.towards && 'mot ' + target.towards].filter(Boolean).join(' ');
+        direction.textContent = [target.code, target.towards && text('mot ', 'kuelekea ') + target.towards].filter(Boolean).join(' ');
     }
     const pin = new lib.Marker({element: sign, anchor: 'bottom'});
     sign.setAttribute('aria-hidden', 'true');
@@ -169,20 +171,20 @@ export function installLocation({host, map, lib, signal, legs, decodePath, enter
 
     function render() {
         const far = target && fix && distance() > 3000;
-        const warning = target && fix?.accuracy > 12 ? 'GPS kan vise feil side av vegen. Sjekk skiltet.' : '';
-        const summary = route?.planned ? 'Gangveg frå reiseplanen' :
-            route ? route.distance + ' m · ' + route.minutes + ' min frå start' : '';
-        const status = error || (!fix ? 'Finn posisjonen din …' : far ?
-            'Over 3 km til stoppet.' : [summary, warning].filter(Boolean).join(' · '));
+        const warning = target && fix?.accuracy > 12 ? text('GPS kan vise feil side av vegen. Sjekk skiltet.', 'GPS inaweza kuonyesha upande usio sahihi wa barabara. Angalia kibao.') : '';
+        const summary = route?.planned ? text('Gangveg frå reiseplanen', 'Njia ya kutembea katika mpango wa safari') :
+            route ? route.distance + ' m · ' + route.minutes + text(' min frå start', ' dk tangu mwanzo') : '';
+        const status = error || (!fix ? text('Finn posisjonen din …', 'Inatafuta mahali ulipo …') : far ?
+            text('Over 3 km til stoppet.', 'Kituo kiko zaidi ya km 3 kutoka hapa.') : [summary, warning].filter(Boolean).join(' · '));
         if (note.textContent !== status) note.textContent = status;
         panel.hidden = !target && !status;
         main.hidden = !target || !confirm.hidden;
-        label.textContent = error && !fix ? 'Prøv igjen' : fix ? '±' + Math.ceil(fix.accuracy) + ' m' : 'Finn meg';
-        locate.setAttribute('aria-label', fix ? 'Sentrer kartet på meg, presisjon ' +
-            Math.ceil(fix.accuracy) + ' meter' : label.textContent);
+        label.textContent = error && !fix ? text('Prøv igjen', 'Jaribu tena') : fix ? '±' + Math.ceil(fix.accuracy) + ' m' : text('Finn meg', 'Nitafute');
+        locate.setAttribute('aria-label', fix ? text('Sentrer kartet på meg, presisjon ', 'Niweke katikati ya ramani, usahihi wa mita ') +
+            Math.ceil(fix.accuracy) + text(' meter', '') : label.textContent);
         walk.hidden = !canWalk();
         walk.disabled = pending;
-        walk.textContent = pending ? 'Hentar …' : route ? 'Ny gangrute' : 'Gangrute';
+        walk.textContent = pending ? text('Hentar …', 'Inapakia …') : route ? text('Ny gangrute', 'Njia mpya ya kutembea') : text('Gangrute', 'Njia ya kutembea');
     }
     function stop() {
         if (!session) return;
@@ -193,7 +195,7 @@ export function installLocation({host, map, lib, signal, legs, decodePath, enter
         pin.remove();
         panel.hidden = confirm.hidden = close.hidden = true;
         host.removeAttribute('data-locating');
-        label.textContent = 'Vis meg';
+        label.textContent = text('Vis meg', 'Nionyeshe');
         locate.removeAttribute('aria-label');
         path(null);
         walkingStyle(false);
@@ -290,7 +292,7 @@ export function installLocation({host, map, lib, signal, legs, decodePath, enter
             path(route.points);
         } catch {
             if (current.aborted) return;
-            error = 'Fann inga gangrute. Sjekk skiltet ved stoppet.';
+            error = text('Fann inga gangrute. Sjekk skiltet ved stoppet.', 'Hakuna njia ya kutembea iliyopatikana. Angalia kibao cha kituo.');
         }
         pending = false;
         render();

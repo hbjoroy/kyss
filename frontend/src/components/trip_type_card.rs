@@ -1,6 +1,7 @@
 use crate::app::Clock;
 use crate::components::area::Area;
 use crate::components::icon::{FavouriteIcon, Icon};
+use crate::i18n as msg;
 use crate::journey::{Connection, Departure, DepartureNote, JourneyScope, fetch_journey};
 use crate::storage::AppDataSignal;
 use gloo_timers::future::TimeoutFuture;
@@ -51,8 +52,8 @@ fn NextDeparture(from: String, to: String, minimum: u32, bus_only: bool) -> impl
         preview.with(|state| {
             let now = clock.0.get();
             match state {
-                Preview::Loading => ("Hentar …".to_owned(), String::new(), None, None),
-                Preview::Unavailable => ("Prøv igjen".to_owned(), String::new(), None, None),
+                Preview::Loading => (msg::loading().to_owned(), String::new(), None, None),
+                Preview::Unavailable => (msg::retry().to_owned(), String::new(), None, None),
                 Preview::Ready(trips) => trips
                     .iter()
                     .find_map(|trip| {
@@ -69,7 +70,7 @@ fn NextDeparture(from: String, to: String, minimum: u32, bus_only: bool) -> impl
                             trip.note.clone(),
                         ))
                     })
-                    .unwrap_or_else(|| ("Ingen treff".into(), String::new(), None, None)),
+                    .unwrap_or_else(|| (msg::no_matches().into(), String::new(), None, None)),
             }
         })
     });
@@ -123,12 +124,15 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
     let href = link(&trip_type);
     let from = trip_type.from_stop;
     let to = trip_type.to_stop;
-    let origin = from.stop().map_or("Her eg er", |s| s.name.as_str());
+    let origin = from
+        .stop()
+        .map_or_else(|| msg::here().to_owned(), |s| msg::stop_name(&s.name));
+    let dest = msg::stop_name(&to.name);
     let short = |name: &str| name.split(',').next().unwrap_or_default().to_owned();
     let bus_only = trip_type.bus_only;
     let area = Area::of(&to.id);
-    let mode = if bus_only { "Buss · " } else { "" };
-    let route = format!("{mode}{} → {}", short(origin), short(&to.name));
+    let mode = if bus_only { msg::bus_prefix() } else { "" };
+    let route = format!("{mode}{} → {}", short(&origin), short(&dest));
     let id = trip_type.id;
     let open_id = id.clone();
     let name = trip_type.name;
@@ -155,10 +159,10 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
             });
         }
     };
-    let title = format!("{} → {}", origin, to.name);
-    let up = format!("Flytt {name} opp");
-    let down = format!("Flytt {name} ned");
-    let delete = format!("Fjern {name} frå favorittane");
+    let title = format!("{} → {}", origin, dest);
+    let up = msg::move_up(&name);
+    let down = msg::move_down(&name);
+    let delete = msg::remove_favourite(&name);
     let edit = move || editing.get();
 
     let label = view! {
@@ -186,7 +190,7 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
                         navigate(&href,Default::default());
                     }>
                     {label}
-                    <span class="next-departure"><Icon name="locate" />"Finn reise"</span>
+                    <span class="next-departure"><Icon name="locate" />{msg::open_trip()}</span>
                 </button>
             }
             .into_any()
@@ -207,8 +211,8 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
                             <button aria-label=delete.clone() on:click=move |_| confirm.set(true)><Icon name="remove" /></button>
                         }
                     }>
-                        <button class="danger" on:click=remove>"Fjern"</button>
-                        <button on:click=move |_| confirm.set(false)>"Avbryt"</button>
+                        <button class="danger" on:click=remove>{msg::remove()}</button>
+                        <button on:click=move |_| confirm.set(false)>{msg::cancel()}</button>
                     </Show>
                 </div>
             </Show>
