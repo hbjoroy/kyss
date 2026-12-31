@@ -2,7 +2,7 @@ use chrono_tz::{
     Europe::{London, Oslo},
     Tz,
 };
-use kyss_shared::{Stop, london::STOP};
+use kyss_shared::{Stop, london};
 use leptos::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,7 @@ impl Area {
         }
     }
     pub fn of(id: &str) -> Self {
-        if id.starts_with(STOP) {
+        if london::endpoint(id) {
             Self::London
         } else {
             Self::Norway
@@ -87,6 +87,18 @@ pub fn AreaPicker(
             <button type="button" aria-pressed=move ||(area.get()==Area::Norway).to_string() on:click=move |_|change(Area::Norway)>"Noreg"</button>
             <button type="button" aria-pressed=move ||(area.get()==Area::London).to_string() on:click=move |_|change(Area::London)>"London"</button>
         </div>
+    }
+}
+
+#[component]
+pub fn BusChoice(area: RwSignal<Area>, bus_only: RwSignal<bool>) -> impl IntoView {
+    view! {
+        <Show when=move ||area.get()==Area::London>
+            <label class="bus-choice">
+                <input type="checkbox" bind:checked=bus_only />
+                "Berre buss"
+            </label>
+        </Show>
     }
 }
 

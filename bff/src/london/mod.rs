@@ -1,5 +1,6 @@
 //! A separate, demand-driven provider. Never guess which country to search by
 //! sending the same query to both providers.
+mod address;
 mod arrivals;
 mod journey;
 mod line;
@@ -26,7 +27,7 @@ pub struct London {
     budget: Mutex<VecDeque<Instant>>,
     concurrent: Semaphore,
     searches: Cache<String, Vec<Stop>>,
-    journeys: Cache<(String, String, String, bool), JourneyResult>,
+    journeys: Cache<journey::Key, JourneyResult>,
     places: Cache<String, arrivals::Station>,
     arrivals: Cache<String, Vec<arrivals::Prediction>>,
     lines: Cache<String, LondonLine>,
@@ -83,6 +84,9 @@ impl London {
         let q = query.as_str();
         if q.chars().count() < 2 || q.len() > 100 {
             return Err(StatusCode::BAD_REQUEST);
+        }
+        if let Some(place) = address::suggest(q) {
+            return Ok(vec![place]);
         }
         self.searches
             .get(q.to_lowercase(), async {

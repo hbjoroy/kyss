@@ -1,4 +1,4 @@
-use crate::components::area::{Area, AreaPicker, Attribution};
+use crate::components::area::{Area, AreaPicker, Attribution, BusChoice};
 use crate::components::transit::{Navigation, Page};
 use kyss_shared::{JourneyResult, Stop, TripType};
 use leptos::prelude::*;
@@ -67,6 +67,11 @@ pub fn SearchPage() -> impl IntoView {
         &initial_to_name,
         active.as_ref().map(|t| &t.to_stop),
     );
+    let bus_only = RwSignal::new(
+        query_map.get("mode").as_deref() == Some("bus")
+            || active.as_ref().is_some_and(|t| t.bus_only),
+    );
+    let only_bus = move || area.get() == Area::London && bus_only.get();
     let active_trip_type = StoredValue::new(active);
 
     let from_display = RwSignal::new(initial_from_name);
@@ -93,6 +98,7 @@ pub fn SearchPage() -> impl IntoView {
         };
         let time = selected_time.get_untracked();
         let minimum = min_transfer.get_untracked();
+        let bus = area.get_untracked() == Area::London && bus_only.get_untracked();
         save_open.set(false);
         state.set(Search::Loading);
         spawn_local(async move {
@@ -101,6 +107,7 @@ pub fn SearchPage() -> impl IntoView {
                 &to.id,
                 time.as_deref(),
                 minimum,
+                bus,
                 JourneyScope::Search,
             )
             .await;
@@ -130,7 +137,8 @@ pub fn SearchPage() -> impl IntoView {
     let unchanged = move || {
         active_trip_type.with_value(|active| {
             active.as_ref().is_some_and(|trip| {
-                from_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.from_stop.id))
+                only_bus() == trip.bus_only
+                    && from_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.from_stop.id))
                     && to_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.to_stop.id))
             })
         })
@@ -160,19 +168,20 @@ pub fn SearchPage() -> impl IntoView {
                 <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display time=selected_time />
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
-                        <StopSearch area=area label="Frå" selection=from_stop display_value=from_display opposite_stop=to_stop />
-                        <StopSearch area=area label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
+                        <StopSearch area=area bus_only=bus_only label="Frå" selection=from_stop display_value=from_display opposite_stop=to_stop />
+                        <StopSearch area=area bus_only=bus_only label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
                     </div>
                     <button class="swap-btn" on:click=swap_stops disabled=move || !can_search() aria-label="Snu reisa">
                         <Icon name="swap" />
                     </button>
                 </div>
                 {move || (area.get()==Area::London && to_stop.with(Option::is_none))
-                    .then(||from_stop.get()).flatten().map(|stop|view!{
+                    .then(||from_stop.get()).flatten().filter(|s|s.id.starts_with(kyss_shared::london::STOP)).map(|stop|view!{
                         <button type="button" class="text-button live-board" on:click=move |_|nav.open(Page::Stop(stop.id.clone()))>
                             "Sjå sanntid frå "{stop.name}
                         </button>
                     })}
+                <BusChoice area=area bus_only=bus_only />
                 {move ||view!{<TimePicker selected_time=selected_time area=area.get() />}}
                 <Show when=move ||area.get()==Area::Norway fallback=||view!{
                     <p class="area-note">"London-tid · TfL reknar ut bytetida"</p>
@@ -199,8 +208,8 @@ pub fn SearchPage() -> impl IntoView {
                     </div>
                     <div class="route-row">
                         <div class="route-labels">
-                            <div><span>"Frå"</span><button class="stop-link" on:click=move |_|if let Some(stop)=from_stop.get_untracked(){nav.open(Page::Stop(stop.id))}>{move || from_display.get()}</button></div>
-                            <div><span>"Til"</span><button class="stop-link" on:click=move |_|if let Some(stop)=to_stop.get_untracked(){nav.open(Page::Stop(stop.id))}>{move || to_display.get()}</button></div>
+                            <div><span>"Frå"</span><Endpoint stop=from_stop name=from_display /></div>
+                            <div><span>"Til"</span><Endpoint stop=to_stop name=to_display /></div>
                         </div>
                         <button class="text-button" disabled=loading on:click=swap_stops
                             aria-label="Snu reisa" title="Snu reisa">
@@ -209,10 +218,10 @@ pub fn SearchPage() -> impl IntoView {
                     </div>
                 </div>
                 <Show when=move || save_open.get()>
-                    <SaveFavourite from=from_stop to=to_stop active=active_trip_type open=save_open />
+                    <SaveFavourite from=from_stop to=to_stop bus_only=only_bus() active=active_trip_type open=save_open />
                 </Show>
                 <Show when=move ||area.get()==Area::London>
-                    <p class="area-note">"London-tid · Trykk på eit stopp for sanntid"</p>
+                    <p class="area-note">{move ||if only_bus() {"Berre buss · London-tid · Trykk på eit stopp for sanntid"}else{"London-tid · Trykk på eit stopp for sanntid"}}</p>
                 </Show>
                 <div class="row-heading departure-heading">
                     <span>{move || selected_time.get()
@@ -245,10 +254,22 @@ pub fn SearchPage() -> impl IntoView {
 }
 
 #[component]
+fn Endpoint(stop: RwSignal<Option<Stop>>, name: RwSignal<String>) -> impl IntoView {
+    let nav = expect_context::<Navigation>();
+    view! {
+        <Show when=move ||stop.with(|s|s.as_ref().is_some_and(|s|!s.id.starts_with(kyss_shared::london::ADDRESS)))
+            fallback=move ||view!{<strong>{move ||name.get()}</strong>}>
+            <button class="stop-link" on:click=move |_|if let Some(point)=stop.get_untracked(){nav.open(Page::Stop(point.id))}>{move ||name.get()}</button>
+        </Show>
+    }
+}
+
+#[component]
 fn SaveFavourite(
     from: RwSignal<Option<Stop>>,
     to: RwSignal<Option<Stop>>,
     active: StoredValue<Option<TripType>>,
+    bus_only: bool,
     open: RwSignal<bool>,
 ) -> impl IntoView {
     let app = expect_context::<AppDataSignal>();
@@ -267,6 +288,7 @@ fn SaveFavourite(
                 if let Some(saved) = d.trip_types.iter_mut().find(|s| s.id == old.id) {
                     saved.from_stop = from;
                     saved.to_stop = to;
+                    saved.bus_only = bus_only;
                 }
             });
         } else {
@@ -281,6 +303,7 @@ fn SaveFavourite(
                 from_stop: from,
                 to_stop: to,
                 line_preferences: vec![],
+                bus_only,
             };
             app.data.update(|d| d.trip_types.push(trip));
         }

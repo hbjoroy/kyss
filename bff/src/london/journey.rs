@@ -8,9 +8,14 @@ use kyss_shared::{
 };
 use serde_json::Value;
 
+pub(super) type Key = (String, String, String, bool, bool);
+
 impl London {
     pub async fn plan(&self, req: JourneyRequest) -> Result<JourneyResult, StatusCode> {
         let resolve = |s: &str| {
+            if let Some(address) = s.strip_prefix(kyss_shared::london::ADDRESS) {
+                return super::address::resolve(address);
+            }
             let (id, ics) = stop_id(s)?;
             // A hub mnemonic used as a free-text destination can match a hotel!
             // TfL uses its numeric interchange ID for the journey planner.
@@ -37,25 +42,38 @@ impl London {
             to.clone(),
             format!("{date}{clock}"),
             req.include_geometry,
+            req.bus_only,
         );
         let result = self
             .journeys
             .get(key, async {
+                let mut params = vec![
+                    ("date", date.as_str()),
+                    ("time", clock.as_str()),
+                    ("timeIs", "departing"),
+                    ("useRealTimeLiveArrivals", "true"),
+                    ("calcOneDirection", "true"),
+                    ("alternativeWalking", "false"),
+                    ("applyHtmlMarkup", "false"),
+                ];
+                if req.bus_only {
+                    params.push(("mode", "bus"));
+                }
                 let data: Value = self
-                    .fetch(
-                        &format!("Journey/JourneyResults/{from}/to/{to}"),
-                        &[
-                            ("date", &date),
-                            ("time", &clock),
-                            ("timeIs", "departing"),
-                            ("useRealTimeLiveArrivals", "true"),
-                            ("calcOneDirection", "true"),
-                            ("alternativeWalking", "false"),
-                            ("applyHtmlMarkup", "false"),
-                        ],
-                    )
+                    .fetch(&format!("Journey/JourneyResults/{from}/to/{to}"), &params)
                     .await?;
-                parse(&data, req.include_geometry)
+                if data.get("toLocationDisambiguation").is_some()
+                    || data.get("fromLocationDisambiguation").is_some()
+                {
+                    return Some(JourneyResult {
+                        trip_patterns: vec![],
+                    });
+                }
+                let mut result = parse(&data, req.include_geometry)?;
+                if req.bus_only {
+                    result.trip_patterns.retain(bus_trip);
+                }
+                Some(result)
             })
             .await
             .ok_or(StatusCode::BAD_GATEWAY)?;
@@ -64,6 +82,14 @@ impl London {
             .truncate(req.num_results.unwrap_or(5).clamp(1, 8) as usize);
         Ok(copy)
     }
+}
+
+fn bus_trip(trip: &TripPattern) -> bool {
+    trip.legs.iter().any(|l| l.mode == TransportMode::Bus)
+        && trip
+            .legs
+            .iter()
+            .all(|l| matches!(l.mode, TransportMode::Bus | TransportMode::Foot))
 }
 
 fn parse(data: &Value, geometry: bool) -> Option<JourneyResult> {
@@ -117,7 +143,10 @@ fn point_id(p: &Value) -> Option<String> {
 }
 fn point_name(p: &Value) -> String {
     let name = p["commonName"].as_str().unwrap_or("Stopp");
-    if let Some(letter) = p["stopLetter"].as_str().filter(|s| !s.is_empty()) {
+    if let Some(letter) = p["stopLetter"]
+        .as_str()
+        .filter(|s| !s.is_empty() && !s.starts_with("->"))
+    {
         return format!("{name} · {letter}");
     }
     name.to_string()
@@ -137,7 +166,11 @@ fn notices(leg: &Value) -> Vec<Notice> {
             && !list.iter().any(|n: &Notice| n.text == s)
         {
             list.push(Notice {
-                text: s.to_owned(),
+                text: if info["category"] == "PlannedWork" {
+                    format!("Planlagt arbeid · {s}")
+                } else {
+                    s.to_owned()
+                },
                 published: info["lastUpdate"].as_str().and_then(time),
             });
         }
@@ -271,6 +304,21 @@ pub(super) fn encode(points: impl Iterator<Item = [f64; 2]>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bus_filter_allows_walking_links_but_requires_a_bus() {
+        let leg = |mode: &str| {
+            serde_json::json!({"mode":mode,"from_name":"A","to_name":"B",
+        "from_lat":51.5,"from_lon":0.0,"to_lat":51.5,"to_lon":0.1,"expected_start":"12:00","expected_end":"12:01"})
+        };
+        let allowed = |modes: Vec<&str>| {
+            bus_trip(&serde_json::from_value(serde_json::json!({
+            "start_time":"12:00", "end_time":"12:02","duration":120, "legs":modes.into_iter().map(leg).collect::<Vec<_>>()
+        })).unwrap())
+        };
+        assert!(allowed(vec!["foot", "bus", "foot"]));
+        assert!(!allowed(vec!["foot"]));
+        assert!(!allowed(vec!["bus", "metro"]));
+    }
     #[test]
     fn tube_without_intermediate_times_keeps_names_and_disruptions() {
         let point = serde_json::json!({"naptanId":"940GZZLUOXC","commonName":"Oxford Circus","lat":51.5,"lon":-0.1});

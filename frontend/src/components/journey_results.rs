@@ -128,6 +128,34 @@ fn TripPatternCard(
             }else{view!{<span>{label}</span>}.into_any()};
             view!{ { (i>0).then_some(" → ") } {link} }
         }).collect_view();
+    let boarding = pattern
+        .legs
+        .iter()
+        .find(|l| l.mode != TransportMode::Foot)
+        .filter(|l| is_london && l.mode == TransportMode::Bus)
+        .and_then(|leg| {
+            let page = Page::Stop(leg.from_id.clone()?);
+            let at = leg.from_name.clone();
+            let alight = leg.to_name.split(" · ").next()?.to_owned();
+            let walk = pattern
+                .legs
+                .last()
+                .filter(|l| l.mode == TransportMode::Foot && connection == Connection::Direct)
+                .and_then(|l| timestamp(&l.expected_end).zip(timestamp(&l.expected_start)))
+                .map(|(end, start)| {
+                    format!(
+                        " · gå\u{a0}{}",
+                        duration((end - start) / 1000).replace(' ', "\u{a0}")
+                    )
+                })
+                .unwrap_or_default();
+            Some(view! {
+                <div class="bus-boarding">
+                    <button class="stop-link" on:click=move |_|nav.open(page.clone())>{at}</button>
+                    <span>{format!(" → {alight}{walk}")}</span>
+                </div>
+            })
+        });
     let description = match connection {
         Connection::Changes(_) => transfer_summary(&pattern.legs),
         Connection::Direct => pattern
@@ -248,6 +276,7 @@ fn TripPatternCard(
                     <Icon name="chevron" />
                 </span>
             </div>
+            {boarding}
             {move ||notices.get().into_iter().map(|n|bulletin(n,cancelled)).collect_view()}
             {move || (expanded.get() && !cancelled()).then(|| view! {
                 <div class="trip-detail-section">

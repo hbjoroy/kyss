@@ -1,4 +1,4 @@
-use crate::components::area::{Area, AreaPicker, Attribution};
+use crate::components::area::{Area, AreaPicker, Attribution, BusChoice};
 use crate::components::icon::IconPicker;
 use kyss_shared::Stop;
 use leptos::prelude::*;
@@ -12,6 +12,7 @@ use crate::storage::AppDataSignal;
 pub fn TripTypeNewPage() -> impl IntoView {
     let app_data = expect_context::<AppDataSignal>();
     let area = RwSignal::new(Area::start("", None));
+    let bus_only = RwSignal::new(false);
     let navigate = use_navigate();
 
     let name = RwSignal::new(String::new());
@@ -33,6 +34,7 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 from_stop: from,
                 to_stop: to,
                 line_preferences: vec![],
+                bus_only: area.get() == Area::London && bus_only.get(),
             };
             app_data.data.update(|d| {
                 d.trip_types.push(tt);
@@ -69,8 +71,9 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 <IconPicker icon=icon />
             </div>
             <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display />
-            <StopSearch area=area opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
-            <StopSearch area=area opposite_stop=from_stop label="Til" selection=to_stop display_value=to_display />
+            <StopSearch area=area bus_only=bus_only opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
+            <StopSearch area=area bus_only=bus_only opposite_stop=from_stop label="Til" selection=to_stop display_value=to_display />
+            <BusChoice area=area bus_only=bus_only />
             <Show when=move ||area.get()==Area::London><Attribution/></Show>
             <div class="form-actions">
                 <button class="btn btn-primary" disabled=invalid on:click=save>"Lagre"</button>

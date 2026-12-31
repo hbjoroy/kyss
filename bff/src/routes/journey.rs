@@ -20,7 +20,7 @@ async fn plan_journey(
     Extension(roads): Extension<Roads>,
     Json(mut req): Json<JourneyRequest>,
 ) -> Result<Json<JourneyResult>, StatusCode> {
-    let local = |s: &str| s.starts_with(kyss_shared::london::STOP);
+    let local = kyss_shared::london::endpoint;
     match (local(&req.from), local(&req.to)) {
         (true, true) => return london.plan(req).await.map(Json),
         (false, false) => (),

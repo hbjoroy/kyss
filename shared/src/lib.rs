@@ -25,6 +25,8 @@ pub struct TripType {
     pub from_stop: Stop,
     pub to_stop: Stop,
     pub line_preferences: Vec<LinePreference>,
+    #[serde(default)]
+    pub bus_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -54,6 +56,8 @@ pub struct JourneyRequest {
     /// Only an explicit search activates road reports. Independent of WebGL.
     #[serde(default)]
     pub include_traffic: bool,
+    #[serde(default)]
+    pub bus_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

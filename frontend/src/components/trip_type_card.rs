@@ -14,13 +14,14 @@ enum Preview {
 }
 
 #[component]
-fn NextDeparture(from: String, to: String, minimum: u32) -> impl IntoView {
+fn NextDeparture(from: String, to: String, minimum: u32, bus_only: bool) -> impl IntoView {
     let clock = expect_context::<Clock>();
     let (preview, set_preview) = signal(Preview::Loading);
     // Cache a few alternatives so the next departure takes over between refreshes.
     spawn_local_scoped_with_cancellation(async move {
         loop {
-            let response = fetch_journey(&from, &to, None, minimum, JourneyScope::Favourite).await;
+            let response =
+                fetch_journey(&from, &to, None, minimum, bus_only, JourneyScope::Favourite).await;
             set_preview.set(match response {
                 Ok(r) => Preview::Ready(
                     r.trip_patterns
@@ -97,7 +98,10 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
     let from = trip_type.from_stop;
     let to = trip_type.to_stop;
     let short = |name: &str| name.split(',').next().unwrap_or_default().to_owned();
-    let region = if from.id.starts_with(kyss_shared::london::STOP) {
+    let bus_only = trip_type.bus_only;
+    let region = if bus_only {
+        "London · Buss · "
+    } else if kyss_shared::london::endpoint(&from.id) {
         "London · "
     } else {
         ""
@@ -148,7 +152,7 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
                     <strong>{name}</strong>
                     <span>{route}</span>
                 </span>
-                <NextDeparture from=from.id to=to.id minimum=minimum />
+                <NextDeparture from=from.id to=to.id minimum=minimum bus_only=bus_only />
             </a>
             <Show when=edit>
                 <div class="edit-controls">

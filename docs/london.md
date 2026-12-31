@@ -14,10 +14,16 @@ følgjer London-tid, også når brukaren er i utlandet. TfL reknar ut overgangar
 
 - `GET /api/stops/search?area=london&q=waterloo` søkjer i London-området
   med tillegg for Gatwick, Stansted og Luton Airport Parkway. Utan
-  `area` går søket til Entur.
+  `area` går søket til Entur. Fullt britisk postnummer eller gatenamn med
+  husnummer gir eit adresseval. TfL slår opp adressa ved sjølve reisesøket.
+  Ei adresse har ingen sanntidstavle.
 - `POST /api/journey` vel kjelde frå begge stopp-ID-ane. Eit London-stopp
   har formatet `TFL:Stop:<NaPTAN>[:<ICS>]`. ICS peikar på knutepunktet
-  i reiseplanleggjaren. Norske og britiske stopp kan ikkje kombinerast.
+  i reiseplanleggjaren. Adresser har formatet `TFL:Address:<adresse>`.
+  Norske og britiske stopp kan ikkje kombinerast. «Berre buss» blir lagra
+  per favoritt og kan òg veljast via `mode=bus` i lenkja til søkesida.
+  API-feltet `bus_only` sender dette valet til TfL og krev minst éi
+  bussetappe. Gangetappar til og frå bussen og mellom bussar er tillatne.
 - `GET /api/london/stop?id=…` viser venta framkomst dei neste 15 minutta.
   Store knutepunkt kan vise eit utval på opptil seks delstopp.
 - `GET /api/london/vehicle?id=…` bruker nøkkelen frå sanntidslista til

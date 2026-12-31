@@ -117,7 +117,11 @@ impl Prediction {
                 code: self.line_name.clone(),
                 towards: towards.into(),
                 expected: time(&self.expected_arrival)?,
-                platform: self.platform_name.clone().unwrap_or_default(),
+                platform: self
+                    .platform_name
+                    .clone()
+                    .filter(|s| !s.starts_with("->"))
+                    .unwrap_or_default(),
                 location: self.current_location.clone().unwrap_or_default(),
                 vehicle: self.vehicle(),
             },

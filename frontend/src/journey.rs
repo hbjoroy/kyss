@@ -15,9 +15,10 @@ pub async fn fetch_journey(
     to: &str,
     date_time: Option<&str>,
     transfer_minutes: u32,
+    bus_only: bool,
     scope: JourneyScope,
 ) -> Result<JourneyResult, String> {
-    if from.starts_with(kyss_shared::london::STOP) != to.starts_with(kyss_shared::london::STOP) {
+    if kyss_shared::london::endpoint(from) != kyss_shared::london::endpoint(to) {
         return Err("Vel to stopp i same reiseområde.".into());
     }
     let (count, include_geometry) = match scope {
@@ -30,6 +31,7 @@ pub async fn fetch_journey(
         date_time: date_time.map(str::to_owned),
         num_results: Some(count),
         include_geometry,
+        bus_only,
         include_traffic: matches!(scope, JourneyScope::Search),
         min_transfer_minutes: Some(transfer_minutes),
     })
@@ -59,6 +61,13 @@ pub async fn fetch_journey(
         .map_err(|_| "Ingen reisedata. Prøv igjen.")?;
     let mut result: JourneyResult =
         serde_wasm_bindgen::from_value(json).map_err(|_| "Klarte ikkje lese avgangane.")?;
+    if result.trip_patterns.is_empty()
+        && [from, to]
+            .iter()
+            .any(|s| s.starts_with(kyss_shared::london::ADDRESS))
+    {
+        return Err("Fann inga reise til eller frå adressa. Prøv fullt postnummer eller eit stopp i nærleiken.".into());
+    }
     result
         .trip_patterns
         .sort_by_cached_key(|p| timestamp(&p.start_time));

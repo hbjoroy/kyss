@@ -73,7 +73,10 @@ impl Network {
             .flat_map(|s| s.stops)
             .filter(|s| valid(&s.id))
             .map(|s| {
-                let name = match s.stop_letter.filter(|s| !s.is_empty()) {
+                let name = match s
+                    .stop_letter
+                    .filter(|s| !s.is_empty() && !s.starts_with("->"))
+                {
                     Some(letter) => format!("{} · {letter}", s.name),
                     None => s.name,
                 };

@@ -11,6 +11,7 @@ const API_BASE: &str = "/api";
 #[component]
 pub fn StopSearch(
     area: RwSignal<Area>,
+    bus_only: RwSignal<bool>,
     #[prop(into)] label: String,
     selection: RwSignal<Option<Stop>>,
     display_value: RwSignal<String>,
@@ -165,7 +166,7 @@ pub fn StopSearch(
                 on:input=on_input
                 on:focus=on_focus
                 on:blur=on_blur
-                placeholder=move ||if area.get()==Area::London{"Søk etter stopp i London …"}else{"Søk etter stoppestad …"}
+                placeholder=move ||if area.get()==Area::London{"Stopp, adresse eller postnummer …"}else{"Søk etter stoppestad …"}
                 autocomplete="off"
             />
             <Show when=move || show_recents.get() && !filtered_recents().is_empty()>
@@ -195,11 +196,25 @@ pub fn StopSearch(
                         <li class="suggestion-item" role="status">{move || if error.get(){"Klarte ikkje hente stopp. Prøv igjen."}else{"Ingen treff"}}</li>
                     </Show>
                     {move || {
-                        suggestions.get().into_iter().map(|stop| {
+                        let mut hits = suggestions.get();
+                        if area.get()==Area::London && bus_only.get() {
+                            let query = input_value.get().trim().to_lowercase();
+                            hits.sort_by_key(|s| {
+                                let bus = s.category.as_deref()==Some("bus");
+                                let name=s.name.to_lowercase();
+                                let exact=name.split(" · ").next()==Some(query.as_str());
+                                match (bus,exact,name.starts_with(&query)) {
+                                    (true,true,_)=>0,
+                                    (true,_,true)=>1,
+                                    _=>2,
+                                }
+                            });
+                        }
+                        hits.into_iter().map(|stop| {
                             let name = stop.name.clone();
                             let category=if area.get()==Area::London {
                                 match stop.category.as_deref(){
-                                    Some("tube")=>"Tube",Some("bus")=>"Buss",Some("dlr")=>"DLR",Some("overground")=>"Overground",
+                                    Some("address")=>"Søk på adresse",Some("postcode")=>"Postnummer",Some("tube")=>"Tube",Some("bus")=>"Buss",Some("dlr")=>"DLR",Some("overground")=>"Overground",
                                     Some("national-rail")=>"Tog",Some("elizabeth-line")=>"Elizabeth",Some("tram")=>"Trikk",
                                     Some("river-bus")=>"Båt",_=>""
                                 }

@@ -5,6 +5,11 @@ use serde::{Deserialize, Serialize};
 
 pub const STOP: &str = "TFL:Stop:";
 pub const LINE: &str = "TFL:Line:";
+pub const ADDRESS: &str = "TFL:Address:";
+
+pub fn endpoint(id: &str) -> bool {
+    id.starts_with(STOP) || id.starts_with(ADDRESS)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Board {
