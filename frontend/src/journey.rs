@@ -9,8 +9,15 @@ use wasm_bindgen_futures::JsFuture;
 
 #[wasm_bindgen::prelude::wasm_bindgen(module = "/src/origin.js")]
 extern "C" {
+    #[wasm_bindgen(catch, js_name = placeFocus)]
+    async fn place_focus(ask: bool) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>;
     #[wasm_bindgen(catch, js_name = readOrigin)]
     async fn read_origin() -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>;
+}
+
+pub async fn search_focus(area: Area, ask: bool) -> Option<Position> {
+    let p: Position = serde_wasm_bindgen::from_value(place_focus(ask).await.ok()?).ok()?;
+    p.in_area(area == Area::London).then_some(p)
 }
 
 #[derive(serde::Deserialize)]
@@ -56,7 +63,7 @@ pub async fn fetch_journey(
     scope: JourneyScope,
 ) -> Result<JourneyResult, String> {
     let area = Area::of(to);
-    let address = |id: &str| id.starts_with(kyss_shared::london::ADDRESS);
+    let address = kyss_shared::places::is_place;
     let has_address = address(to) || matches!(&from,JourneyOrigin::Stop(id) if address(id));
     if let JourneyOrigin::Stop(id) = &from
         && Area::of(id) != area
@@ -121,7 +128,7 @@ pub async fn fetch_journey(
     let result: JourneyResult =
         serde_wasm_bindgen::from_value(json).map_err(|_| "Klarte ikkje lese avgangane.")?;
     if result.trip_patterns.is_empty() && has_address {
-        return Err("Fann inga reise til eller frå adressa. Prøv fullt postnummer eller eit stopp i nærleiken.".into());
+        return Err("Fann inga reise til eller frå adressa. Prøv eit stopp i nærleiken.".into());
     }
     // The planner balances arrival time and transfers before limiting the list.
     Ok(result)

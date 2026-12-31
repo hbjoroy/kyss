@@ -313,6 +313,40 @@ main { padding: 12px 17px; }
     background: var(--bg);
 }
 
+.suggestions.address-first { display: flex; flex-direction: column; }
+.suggestions.address-first > li { flex-shrink: 0; }
+.suggestions.address-first .place-action { order: -1; }
+.place-action:not(:first-child) { border-top: 1px solid var(--border); }
+.place-lookup, .place-use, .place-list button {
+    display: flex; align-items: center; gap: 9px; width: 100%;
+    padding: 10px 12px; min-height: 46px; text-align: left;
+    font-size: .9rem; line-height: 1.32; overflow-wrap: anywhere;
+}
+.place-picker {
+    margin-top: 6px; border: 1px solid var(--border); border-radius: 13px;
+    overflow: hidden; background: var(--surface);
+}
+.place-tools, .place-tools button { display: flex; align-items: center; }
+.place-tools { padding-left: 12px; color: var(--text-secondary); font-size: .8rem; gap: 6px; }
+.place-tools button { color: var(--primary); gap: 4px; min-height: 38px; font-weight: 600; }
+.place-tools > :first-child { margin-right: auto; }
+.place-tools button:last-child { font-size: 1.25rem; width: 40px; justify-content: center; }
+.place-tools svg, .place-list svg, .place-lookup svg, .place-use svg { flex: 0 0 18px; width: 18px; height: 18px; color: var(--primary); }
+.place-lookup, .place-use { background: #edf4ff; color: var(--primary); font-weight: 600; }
+.place-lookup > span:last-child, .place-use > span:last-child, .place-list button > span[aria-hidden] {
+    margin-left: auto; color: var(--primary); font-size: 1.3rem;
+}
+.place-use strong { color: var(--text); }
+.place-picker small, .place-lookup small { display: block; margin-top: 3px; font-size: .78rem; font-weight: 500; }
+.place-lookup small, .place-picker p { color: var(--text-secondary); }
+.place-picker p, .place-retry { padding: 8px 12px; font-size: .82rem; }
+.place-list { max-height: min(27dvh, 202px); overflow-y: auto; }
+.place-list button { font-weight: 500; border-top: 1px solid var(--border); }
+.place-list strong { white-space: nowrap; margin-left: auto; font-size: .8rem; }
+.place-list small, .place-list strong, .place-retry { color: var(--primary); }
+.place-list button:hover, .place-use:hover, .place-lookup:hover { background: #e3efff; }
+.place-picker button:focus-visible, .place-lookup:focus-visible { outline-offset: -3px; }
+.stop-fields:has(.place-picker) .swap-btn { display: none; }
 .suggestion-item--recent {
     display: flex;
     align-items: center;

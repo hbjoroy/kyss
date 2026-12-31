@@ -1,5 +1,5 @@
-use super::{EnturClient, ET_CLIENT_NAME};
-use kyss_shared::Stop;
+use super::{ET_CLIENT_NAME, EnturClient};
+use kyss_shared::{Position, Stop};
 use serde::Deserialize;
 
 const GEOCODER_URL: &str = "https://api.entur.io/geocoder/v1/autocomplete";
@@ -30,8 +30,106 @@ struct Geometry {
     coordinates: Vec<f64>,
 }
 
+impl Feature {
+    fn point(&self) -> Option<Position> {
+        let [longitude, latitude, ..] = self.geometry.coordinates.as_slice() else {
+            return None;
+        };
+        let p = Position {
+            latitude: *latitude,
+            longitude: *longitude,
+        };
+        p.in_area(false).then_some(p)
+    }
+}
+
 impl EnturClient {
-    pub async fn search_stops(&self, query: &str, lat: Option<f64>, lon: Option<f64>) -> Result<Vec<Stop>, String> {
+    async fn geocode(&self, path: &str, params: &[(&str, String)]) -> Option<Vec<Feature>> {
+        let req = self
+            .http
+            .get(format!("https://api.entur.io/geocoder/v1/{path}"))
+            .header("ET-Client-Name", ET_CLIENT_NAME)
+            .timeout(std::time::Duration::from_secs(5))
+            .query(params);
+        Some(
+            crate::traffic::read_bounded::<GeocoderResponse>(req, 300_000)
+                .await?
+                .features,
+        )
+    }
+
+    pub async fn addresses(&self, query: &str, focus: Option<Position>) -> Option<Vec<Stop>> {
+        let mut params = vec![
+            ("text", query.into()),
+            ("lang", "no".into()),
+            ("size", "12".into()),
+            ("layers", "address,street,poi".into()),
+        ];
+        if let Some(p) = focus {
+            params.extend([
+                ("focus.point.lat", p.latitude.to_string()),
+                ("focus.point.lon", p.longitude.to_string()),
+            ]);
+        }
+        Some(
+            self.geocode("autocomplete", &params)
+                .await?
+                .into_iter()
+                .filter_map(|f| {
+                    let props = &f.properties;
+                    if !matches!(props.layer.as_deref(), Some("address" | "street" | "poi")) {
+                        return None;
+                    }
+                    crate::routes::places::named(
+                        props.label.as_ref().unwrap_or(&props.name),
+                        f.point()?,
+                        false,
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    pub async fn nearby(&self, p: Position) -> Option<Vec<(Stop, Vec<String>)>> {
+        let params = [
+            ("point.lat", p.latitude.to_string()),
+            ("point.lon", p.longitude.to_string()),
+            ("layers", "venue".into()),
+            ("size", "18".into()),
+            ("lang", "no".into()),
+        ];
+        Some(
+            self.geocode("reverse", &params)
+                .await?
+                .into_iter()
+                .filter_map(|f| {
+                    let p = f.point()?;
+                    let props = f.properties;
+                    if !super::board::stop_id(&props.id) {
+                        return None;
+                    }
+                    Some((
+                        Stop {
+                            id: props.id,
+                            name: props.name,
+                            lat: p.latitude,
+                            lon: p.longitude,
+                            category: props.category.and_then(|c| c.into_iter().next()),
+                            quay_id: None,
+                        },
+                        vec![],
+                    ))
+                })
+                .collect(),
+        )
+    }
+
+    pub async fn search_stops(
+        &self,
+        query: &str,
+        lat: Option<f64>,
+        lon: Option<f64>,
+    ) -> Result<Vec<Stop>, String> {
         let mut url = format!(
             "{}?text={}&lang=no&size=10&layers=venue",
             GEOCODER_URL,
@@ -58,9 +156,7 @@ impl EnturClient {
         let stops = geocoder_resp
             .features
             .into_iter()
-            .filter(|f| {
-                f.properties.layer.as_deref() == Some("venue")
-            })
+            .filter(|f| f.properties.layer.as_deref() == Some("venue"))
             .map(|f| {
                 let (lon, lat) = if f.geometry.coordinates.len() >= 2 {
                     (f.geometry.coordinates[0], f.geometry.coordinates[1])

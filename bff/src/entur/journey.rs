@@ -110,6 +110,15 @@ enum LocationInput {
     Point { coordinates: kyss_shared::Position },
 }
 
+impl LocationInput {
+    fn fixed(place: String) -> Self {
+        match kyss_shared::places::point(&place) {
+            Some(coordinates) => Self::Point { coordinates },
+            None => Self::Place { place },
+        }
+    }
+}
+
 // --- GraphQL response types (internal to BFF) ---
 
 #[derive(Deserialize)]
@@ -254,10 +263,10 @@ impl EnturClient {
             query: format!("{TRIP_QUERY}{}", notices::FIELDS),
             variables: TripVariables {
                 from: match req.from {
-                    JourneyOrigin::Stop(place) => LocationInput::Place { place },
+                    JourneyOrigin::Stop(place) => LocationInput::fixed(place),
                     JourneyOrigin::Position(coordinates) => LocationInput::Point { coordinates },
                 },
-                to: LocationInput::Place { place: req.to },
+                to: LocationInput::fixed(req.to),
                 date_time: req.date_time,
                 num_trip_patterns: req.num_results.or(Some(5)),
                 transfer_slack: req.min_transfer_minutes.map(|m| m * 60),

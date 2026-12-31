@@ -55,10 +55,22 @@ fn validate_origin(req: &JourneyRequest) -> Result<bool, StatusCode> {
     {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let invalid = |id: &str| {
+        (id.starts_with(kyss_shared::places::NORWAY) || id.starts_with(kyss_shared::places::LONDON))
+            && kyss_shared::places::point(id).is_none()
+    };
+    if invalid(&req.to) || matches!(&req.from, JourneyOrigin::Stop(id) if invalid(id)) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let london = kyss_shared::london::endpoint(&req.to);
     match &req.from {
         JourneyOrigin::Stop(id) if kyss_shared::london::endpoint(id) == london => Ok(london),
-        JourneyOrigin::Position(p) if p.in_area(london) && (london || stop_id(&req.to)) => {
+        JourneyOrigin::Position(p)
+            if p.in_area(london)
+                && (london
+                    || stop_id(&req.to)
+                    || kyss_shared::places::point(&req.to).is_some()) =>
+        {
             Ok(london)
         }
         _ => Err(StatusCode::BAD_REQUEST),
@@ -139,6 +151,9 @@ mod tests {
         };
         assert_eq!(check(from.clone(), uk), Ok(true));
         assert_eq!(check(here.clone(), no), Ok(false));
+        assert_eq!(check(here.clone(), "NO:Place:58.15,8"), Ok(false));
+        assert!(check(here.clone(), "NO:Place:51.5,0.01").is_err());
+        assert!(check(json!("TFL:Place:51.5,0.01"), "NO:Place:58.15,8").is_err());
         assert!(check(from, no).is_err());
         assert!(check(here, uk).is_err());
         assert!(check(json!({"latitude":-0.1947, "longitude":51.48}), uk).is_err());

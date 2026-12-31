@@ -33,6 +33,23 @@ async fn search_stops(
     Ok(Json(stops))
 }
 
+async fn search_input(
+    london: axum::Extension<std::sync::Arc<crate::london::London>>,
+    entur: State<EnturClient>,
+    Json(params): Json<SearchParams>,
+) -> Result<impl axum::response::IntoResponse, axum::http::StatusCode> {
+    if params.q.len() > 160 {
+        return Err(axum::http::StatusCode::BAD_REQUEST);
+    }
+    let hits = search_stops(london, entur, Query(params)).await?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "private, no-store")],
+        hits,
+    ))
+}
+
 pub fn router() -> Router<EnturClient> {
-    Router::new().route("/stops/search", get(search_stops))
+    Router::new()
+        .route("/stops/search", get(search_stops).post(search_input))
+        .layer(axum::extract::DefaultBodyLimit::max(2048))
 }

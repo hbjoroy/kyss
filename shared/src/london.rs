@@ -8,7 +8,7 @@ pub const LINE: &str = "TFL:Line:";
 pub const ADDRESS: &str = "TFL:Address:";
 
 pub fn endpoint(id: &str) -> bool {
-    id.starts_with(STOP) || id.starts_with(ADDRESS)
+    id.starts_with(STOP) || id.starts_with(ADDRESS) || id.starts_with(crate::places::LONDON)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

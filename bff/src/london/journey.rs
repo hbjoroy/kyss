@@ -14,6 +14,10 @@ pub(super) type Key = (String, String, String, bool, bool);
 impl London {
     pub async fn plan(&self, req: JourneyRequest) -> Result<JourneyResult, StatusCode> {
         let resolve = |s: &str| {
+            if s.starts_with(kyss_shared::places::LONDON) {
+                let p = kyss_shared::places::point(s)?;
+                return Some(format!("{:.5},{:.5}", p.latitude, p.longitude));
+            }
             if let Some(address) = s.strip_prefix(kyss_shared::london::ADDRESS) {
                 return super::address::resolve(address);
             }
@@ -96,6 +100,9 @@ impl London {
         // GPS origins and the walk from them must never enter the shared cache.
         let mut copy = match &req.from {
             JourneyOrigin::Position(_) => query.await,
+            JourneyOrigin::Stop(id) if !id.starts_with(STOP) || !req.to.starts_with(STOP) => {
+                query.await
+            }
             JourneyOrigin::Stop(_) => {
                 let key = (
                     from.clone(),

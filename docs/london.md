@@ -13,8 +13,18 @@ reisemålet, også for eldre favorittar og for «Her eg er». Når du flyttar
 ein favoritt, endrar du berre rekkjefølgja i det området.
 
 Områdeveljaren og filtreringa brukar same liste over støtta reiseområde.
-Når Aten får rutedata, legg vi til området med eiga tidssone og attkjenning
-av stopp-ID-ar. Lagringsformatet for favorittar kan vere uendra.
+Aten har eiga tidssone og attkjenning av stopp-ID-ar.
+
+## Adresse eller stad i London og Noreg
+
+Skriv i Frå eller Til som vanleg. Vel «Søk etter adresse eller stad» i trefflista eller «Finn stopp ved adressa» for eit kjent adresseformat. Du kan òg trykkje Enter når det ikkje er treff. Vel staden for å la reiseplanleggjaren vurdere gange, haldeplass og retning ut frå heile reisa. Du kan i staden velje eitt av stoppa i lista. Meter viser luftlinje til stoppunktet. Gangvegen kan vere lengre. I London viser Kyss retning og linjer når dei finst.
+
+Søket brukar valt reiseområde og går berre til den aktuelle kjelda. Ved aktivt adressesøk og allereie gitt posisjonsløyve kan nettlesaren sende eit grovt søkjeområde til Kyss. «Nær meg» kan be om løyve. Posisjonen blir avrunda til 0,05 grader før sending. Ved manglande posisjon kan det andre feltet gi eit hint. Eit gate- eller stadnamn som ikkje er eintydig, kan gi fleire val. Skriv gjerne byen i tillegg.
+
+- Kyss brukar POST til `/api/stops/search` i London og Noreg. Den gamle GET-varianten er framleis tilgjengeleg. `POST /api/places` slår opp teksten først når brukaren vel adressesøket. `POST /api/places/nearby` hentar berre stopp ved éin aktuell stad. Ved feil i stopplista kan du framleis velje staden.
+- TfL Journey Planner tolkar adresse og postnummer. For å identifisere berre eitt endepunkt bruker Kyss eit fast, offentleg knutepunkt som det andre feltet og hentar ut startpunktet eller lista med alternativ. Oppslaget er avhengig av TfL si rutedekning. Det grove området blir berre brukt i Kyss for London. TfL StopPoint gir stoppa ved vald stad. [Entur Geocoder](https://developer.entur.org/pages-geocoder-intro/) gir norske adressetreff med grovt geografisk fokus og stopp ved adressa.
+- Stadene har nøklar med prefiks `TFL:Place:` eller `NO:Place:` og koordinatar frå oppslaget. Dei kan brukast i begge endar av reisa. Valde stader kan liggje i nylege val lokalt og bli med i ein lagra favoritt, også med profilsynk. Favorittlenkja inneheld då berre favoritt-ID. Det grove posisjonshintet følgjer aldri med.
+- Adressesøk er tilgjengeleg i søk og ny favoritt. Aten har framleis berre stopp- og stasjonssøk.
 
 ## Reisetid og byte
 

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod athens;
+pub mod places;
 mod preference;
 pub mod profile;
 

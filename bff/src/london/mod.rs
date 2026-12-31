@@ -5,6 +5,7 @@ mod arrivals;
 mod estimate;
 mod journey;
 mod line;
+mod places;
 mod walk;
 
 use crate::traffic::{Cache, read_bounded};

@@ -18,7 +18,7 @@ fn postcode(s: &str) -> bool {
         && inner[1..].bytes().all(|c| c.is_ascii_alphabetic())
 }
 
-fn house(s: &str) -> bool {
+pub(super) fn house(s: &str) -> bool {
     let digits = s
         .strip_suffix(|c: char| c.is_ascii_alphabetic())
         .unwrap_or(s);

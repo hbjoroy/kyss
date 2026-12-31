@@ -25,6 +25,8 @@ pub fn StopSearch(
     let input_value = display_value;
     let is_here = move || here.is_some_and(|value| value.get());
     let suggestions = RwSignal::new(Vec::<Suggestion>::new());
+    let places = RwSignal::new(false);
+    let completed = RwSignal::new(false);
     let show_suggestions = RwSignal::new(false);
     let show_recents = RwSignal::new(false);
     let debounce_handle = RwSignal::new(Option::<i32>::None);
@@ -35,6 +37,8 @@ pub fn StopSearch(
     let error = RwSignal::new(false);
     Effect::new(move |_| {
         area.track();
+        places.set(false);
+        completed.set(false);
         suggestions.set(vec![]);
         show_recents.set(false);
         show_suggestions.set(false);
@@ -47,6 +51,8 @@ pub fn StopSearch(
         let input: web_sys::HtmlInputElement = target.dyn_into().unwrap();
         let val = input.value();
         input_value.set(val.clone());
+        places.set(false);
+        completed.set(false);
         selection.set(None);
         let current_area = area.get_untracked();
         show_suggestions.set(false);
@@ -84,6 +90,7 @@ pub fn StopSearch(
                     if input_value.try_get_untracked().as_ref() != Some(&val) {
                         return;
                     }
+                    completed.set(true);
                     match response {
                         Ok(stops) => {
                             suggestions.set(stops);
@@ -121,15 +128,25 @@ pub fn StopSearch(
             has_typed.set(false);
             show_recents.set(true);
             show_suggestions.set(false);
-        } else if !suggestions.get_untracked().is_empty() {
+        } else if completed.get_untracked() && !places.get_untracked() {
             show_suggestions.set(true);
         }
     };
 
-    let on_blur = move |_| {
+    let on_blur = move |ev: web_sys::FocusEvent| {
+        if ev
+            .related_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|el| el.class_list().contains("place-lookup"))
+        {
+            return;
+        }
         focused.set(false);
         // Small delay to allow mousedown on items to fire first
         let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+            if focused.try_get_untracked() == Some(true) {
+                return;
+            }
             show_recents.try_set(false);
             show_suggestions.try_set(false);
         });
@@ -142,6 +159,7 @@ pub fn StopSearch(
     };
 
     let select_stop = move |stop: Stop| {
+        places.set(false);
         app_data.push_recent_stop(&stop);
         input_value.set(stop.name.clone());
         show_suggestions.set(false);
@@ -150,6 +168,31 @@ pub fn StopSearch(
         has_typed.set(false);
     };
 
+    let offer = move || {
+        area.get() != Area::Athens
+            && (3..=120).contains(&input_value.with(|v| v.trim().len()))
+            && input_value.with(|v| v.trim().chars().count() >= 3)
+    };
+    // Street numbers often produce a long list of unrelated fuzzy station hits.
+    let address_first = move || {
+        if area.get() == Area::Athens {
+            return false;
+        }
+        let query = input_value.get().trim().to_lowercase();
+        query.chars().any(|c| c.is_ascii_digit())
+            && !suggestions.with(|hits| {
+                hits.iter().any(|hit| {
+                    kyss_shared::places::is_place(&hit.stop.id)
+                        || hit.stop.name.to_lowercase().contains(&query)
+                })
+            })
+    };
+    let open_places = move || {
+        show_suggestions.set(false);
+        show_recents.set(false);
+        focused.set(false);
+        places.set(true);
+    };
     // Filtered recents: exclude the stop selected in the opposite field
     let filtered_recents = move || {
         let recents = app_data.data.get().recent_stops;
@@ -167,6 +210,7 @@ pub fn StopSearch(
                 <button class="here-choice" class:chosen=is_here type="button"
                     aria-pressed=move ||is_here().to_string()
                     on:click=move |_|{
+                        places.set(false);
                         let choose=!here.get_untracked();
                         selection.set(None);
                         input_value.set(String::new());
@@ -186,8 +230,15 @@ pub fn StopSearch(
                 prop:value=input_value
                 on:input=on_input
                 on:focus=on_focus
+                on:keydown=move |ev|match ev.key().as_str(){
+                    "Escape"=>{places.set(false);show_recents.set(false);show_suggestions.set(false);},
+                    "Enter" if show_suggestions.get_untracked() && (suggestions.with_untracked(Vec::is_empty) || address_first()) && offer()=>{
+                        ev.prevent_default();open_places();
+                    },
+                    _=>()
+                }
                 on:blur=on_blur
-                placeholder=move ||if area.get()==Area::London{"Stopp, adresse eller postnummer …"}else{"Søk etter stoppestad …"}
+                placeholder=move ||match area.get(){Area::London=>"Stopp, adresse eller postnummer …",Area::Norway=>"Stopp, adresse eller stad …",Area::Athens=>"Søk etter stoppestad …"}
                 autocomplete="off"
             />
             <Show when=move || show_recents.get() && !filtered_recents().is_empty()>
@@ -212,8 +263,8 @@ pub fn StopSearch(
                 </ul>
             </Show>
             <Show when=move || show_suggestions.get()>
-                <ul class="suggestions">
-                    <Show when=move ||suggestions.with(Vec::is_empty)>
+                <ul class="suggestions" class:address-first=address_first>
+                    <Show when=move ||suggestions.with(Vec::is_empty) && (error.get() || !offer())>
                         <li class="suggestion-item" role="status">{move || if error.get(){"Klarte ikkje hente stopp. Prøv igjen."}else{"Ingen treff"}}</li>
                     </Show>
                     {move || {
@@ -257,24 +308,51 @@ pub fn StopSearch(
                             }
                         }).collect_view()
                     }}
+                    <Show when=offer>
+                        <li class="place-action">
+                            <button type="button" class="place-lookup"
+                                on:blur=on_blur
+                                on:click=move |_|open_places()>
+                                <Icon name="pin"/>
+                                <span>{move||if suggestions.with(|s|s.first().is_some_and(|x|kyss_shared::places::is_place(&x.stop.id))){
+                                    "Finn stopp ved adressa"
+                                }else{"Søk etter adresse eller stad"}}
+                                <small>{move || format!("{} · {}",area.get().label(),area.get().provider())}</small></span>
+                                <span aria-hidden="true">"›"</span>
+                            </button>
+                        </li>
+                    </Show>
                 </ul>
+            </Show>
+            <Show when=move ||places.get() && !is_here()>
+                <super::places::PlacePicker area=area.get_untracked() query=input_value.get_untracked()
+                    opposite=opposite_stop.and_then(|v|v.get_untracked()) bus_only=bus_only open=places choose=Callback::new(select_stop)/>
             </Show>
         </div>
     }
 }
 
 async fn fetch_stops(query: &str, area: Area) -> Result<Vec<Suggestion>, String> {
+    if area != Area::Athens {
+        let stops: Vec<Stop> = super::places::post(
+            "/api/stops/search",
+            serde_json::json!({"q":query,"area":area.key()}),
+        )
+        .await
+        .map_err(|_| "stop lookup")?;
+        return Ok(stops
+            .into_iter()
+            .map(|stop| Suggestion {
+                stop,
+                lines: vec![],
+            })
+            .collect());
+    }
     let url = format!(
-        "{}/stops/search?q={}&area={}",
-        if area == Area::Athens {
-            "/api/athens"
-        } else {
-            API_BASE
-        },
+        "{API_BASE}/athens/stops/search?q={}&area={}",
         urlencoding::encode(query),
         area.key()
     );
-
     let window = web_sys::window().unwrap();
     let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&url))
         .await
@@ -290,15 +368,5 @@ async fn fetch_stops(query: &str, area: Area) -> Result<Vec<Suggestion>, String>
         .await
         .map_err(|e| format!("{:?}", e))?;
 
-    if area == Area::Athens {
-        return serde_wasm_bindgen::from_value(json).map_err(|e| format!("{e:?}"));
-    }
-    let stops: Vec<Stop> = serde_wasm_bindgen::from_value(json).map_err(|e| format!("{e:?}"))?;
-    Ok(stops
-        .into_iter()
-        .map(|stop| Suggestion {
-            stop,
-            lines: vec![],
-        })
-        .collect())
+    serde_wasm_bindgen::from_value(json).map_err(|e| format!("{e:?}"))
 }

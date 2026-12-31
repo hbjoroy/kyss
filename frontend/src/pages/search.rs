@@ -29,8 +29,8 @@ pub fn SearchPage() -> impl IntoView {
     let nav = expect_context::<Navigation>();
     let query_map = use_query_map().get_untracked();
 
-    let initial_from_name = query_map.get("from_name").unwrap_or_default();
-    let initial_from_id = query_map.get("from").unwrap_or_default();
+    let mut initial_from_name = query_map.get("from_name").unwrap_or_default();
+    let mut initial_from_id = query_map.get("from").unwrap_or_default();
     let trip_type_id = query_map.get("trip_type_id").unwrap_or_default();
 
     let app_data = expect_context::<AppDataSignal>();
@@ -38,12 +38,15 @@ pub fn SearchPage() -> impl IntoView {
         .data
         .with_untracked(|d| d.trip_types.iter().find(|t| t.id == trip_type_id).cloned());
     let opened_here = app_data.take_here(&trip_type_id);
-    let saved_here = active.as_ref().filter(|trip| {
-        trip.from_stop == FavouriteOrigin::Here
-            && initial_from_id.is_empty()
-            && query_map.get("to").is_none()
-    });
-    let (initial_to_id, initial_to_name, initial_area) = match saved_here {
+    let saved = active
+        .as_ref()
+        .filter(|_| initial_from_id.is_empty() && query_map.get("to").is_none());
+    let saved_here = saved.is_some_and(|t| t.from_stop == FavouriteOrigin::Here);
+    if let Some(from) = saved.and_then(|t| t.from_stop.stop()) {
+        initial_from_id.clone_from(&from.id);
+        initial_from_name.clone_from(&from.name);
+    }
+    let (initial_to_id, initial_to_name, initial_area) = match saved {
         Some(trip) => (
             trip.to_stop.id.clone(),
             trip.to_stop.name.clone(),
@@ -57,7 +60,7 @@ pub fn SearchPage() -> impl IntoView {
     };
     let area = RwSignal::new(initial_area);
     let access = AreaAccess::new(area);
-    let here = RwSignal::new(saved_here.is_some());
+    let here = RwSignal::new(saved_here);
 
     // Keep the original stop metadata for a saved route. Links without a saved
     // favourite supply only stop IDs and labels.
@@ -132,6 +135,10 @@ pub fn SearchPage() -> impl IntoView {
             return;
         };
         let from = from_stop.get_untracked();
+        let from_label = from
+            .as_ref()
+            .filter(|s| s.id.starts_with(kyss_shared::places::NORWAY))
+            .map(|s| s.name.clone());
         let use_position = here.get_untracked();
         if !use_position && from.is_none() {
             return;
@@ -192,7 +199,30 @@ pub fn SearchPage() -> impl IntoView {
                 return;
             }
             state.try_set(match response {
-                Ok(result) => Search::Results(result),
+                Ok(mut result) => {
+                    // Entur labels coordinate endpoints "Origin" and "Destination".
+                    for trip in &mut result.trip_patterns {
+                        if let Some(label) = &from_label
+                            && let Some(leg) = trip
+                                .legs
+                                .first_mut()
+                                .filter(|l| l.mode == kyss_shared::TransportMode::Foot)
+                        {
+                            leg.from_name.clone_from(label);
+                            leg.from_id = None;
+                        }
+                        if to.id.starts_with(kyss_shared::places::NORWAY)
+                            && let Some(leg) = trip
+                                .legs
+                                .last_mut()
+                                .filter(|l| l.mode == kyss_shared::TransportMode::Foot)
+                        {
+                            leg.to_name.clone_from(&to.name);
+                            leg.to_id = None;
+                        }
+                    }
+                    Search::Results(result)
+                }
                 Err(err) => Search::Error(err),
             });
         });
@@ -364,7 +394,7 @@ pub fn SearchPage() -> impl IntoView {
                 Search::Error(err) => view! { <p role="alert" class="error-message">{err.clone()}</p> }.into_any(),
                 Search::Results(result) => {
                     let stops = if area.get_untracked()==Area::Norway && selected_time.get_untracked().is_none() {
-                        from_stop.get_untracked().zip(to_stop.get_untracked()).map(|(from,to)|(from.id,to.id))
+                        from_stop.get_untracked().zip(to_stop.get_untracked()).filter(|(from,to)|!kyss_shared::places::is_place(&from.id) && !kyss_shared::places::is_place(&to.id)).map(|(from,to)|(from.id,to.id))
                     } else { None };
                     view! { <JourneyResults result=result.clone() stops=stops /> }.into_any()
                 },
@@ -380,7 +410,7 @@ pub fn SearchPage() -> impl IntoView {
 fn Endpoint(stop: RwSignal<Option<Stop>>, name: RwSignal<String>) -> impl IntoView {
     let nav = expect_context::<Navigation>();
     view! {
-        <Show when=move ||stop.with(|s|s.as_ref().is_some_and(|s|!s.id.starts_with(kyss_shared::london::ADDRESS)))
+        <Show when=move ||stop.with(|s|s.as_ref().is_some_and(|s|!kyss_shared::places::is_place(&s.id)))
             fallback=move ||view!{<strong>{move ||name.get()}</strong>}>
             <button class="stop-link" on:click=move |_|if let Some(point)=stop.get_untracked(){nav.open(Page::Stop(point.id))}>{move ||name.get()}</button>
         </Show>

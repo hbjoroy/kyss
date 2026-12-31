@@ -1,5 +1,6 @@
 pub mod area;
 pub mod profile;
+mod places;
 pub mod icon;
 pub mod journey_results;
 pub mod route_detail;

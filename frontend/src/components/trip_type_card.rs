@@ -90,7 +90,9 @@ fn NextDeparture(from: String, to: String, minimum: u32, bus_only: bool) -> impl
 
 fn link(trip: &TripType) -> String {
     use urlencoding::encode;
-    let Some(from) = trip.from_stop.stop() else {
+    let Some(from) = trip.from_stop.stop().filter(|s| {
+        !kyss_shared::places::is_place(&s.id) && !kyss_shared::places::is_place(&trip.to_stop.id)
+    }) else {
         return format!("/search?trip_type_id={}", encode(&trip.id));
     };
     format!(
@@ -246,6 +248,7 @@ mod tests {
             trip("no2", "NSR:StopPlace:2"),
         ];
         trips[2].from_stop = FavouriteOrigin::Stop(trips[0].to_stop.clone());
+        assert_eq!(link(&trips[2]), "/search?trip_type_id=uk2");
         let (pos, indices) = slots(&trips, Area::London, "uk2");
         assert_eq!(pos, Some(1));
         assert_eq!(indices, [0, 2]);

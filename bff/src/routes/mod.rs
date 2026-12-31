@@ -1,4 +1,5 @@
 pub mod journey;
+pub mod places;
 pub mod service_journey;
 pub mod stops;
 pub mod transit;
@@ -9,6 +10,7 @@ use axum::Router;
 pub fn api_router(entur: EnturClient) -> Router {
     Router::new()
         .merge(stops::router())
+        .merge(places::router())
         .merge(transit::router())
         .merge(journey::router())
         .merge(service_journey::router())

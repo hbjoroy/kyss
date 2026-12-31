@@ -1,7 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {upcoming, freshPositions} from '../public/vehicles.js';
-import {readOrigin} from '../src/origin.js';
+import {readOrigin, placeFocus} from '../src/origin.js';
+
+test('place bias needs permission and exposes only a coarse area', async () => {
+    let calls = 0;
+    const coords = {latitude:58.14498,longitude:7.99458,accuracy:50};
+    const nav = {
+        permissions:{query:async()=>({state:'prompt'})},
+        geolocation:{getCurrentPosition(ok){ calls++; ok({coords,timestamp:Date.now()}); }}
+    };
+    assert.equal(await placeFocus(false,nav), null);
+    assert.equal(calls,0);
+    assert.deepEqual(await placeFocus(true,nav), {latitude:58.15,longitude:8});
+    nav.permissions.query=async()=>({state:'granted'});
+    assert.deepEqual(await placeFocus(false,nav), {latitude:58.15,longitude:8});
+    coords.accuracy=6000;
+    assert.equal(await placeFocus(false,nav), null);
+    assert.equal(await placeFocus(false,{}), null);
+});
 import {candidate, serves, pointAt} from '../public/forecast.js';
 import {approachWalk, metres, radiusPixels, watchTraveller} from '../public/location.js';
 import {tilted, closestStop} from '../public/route-layer.js';
