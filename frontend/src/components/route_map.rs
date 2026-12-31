@@ -6,6 +6,8 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(js_name = mapEnabled)]
     pub fn map_enabled() -> bool;
+    #[wasm_bindgen(js_name = mapAvailable)]
+    pub fn map_available() -> bool;
 }
 
 #[derive(Clone, Copy)]
@@ -26,6 +28,18 @@ pub fn services(legs: &[Leg]) -> String {
                 TransportMode::Tram => "Bane",
                 _ => return None,
             };
+            if leg.mode==TransportMode::Bus &&
+                let Some(line)=leg.line.as_ref().filter(|l|l.id.starts_with(kyss_shared::london::LINE)) {
+                let from=leg.from_id.as_ref()?;
+                let to=leg.to_id.as_ref()?;
+                if ![from,to].iter().all(|id|id.starts_with("TFL:Stop:4900")) {return None;}
+                let start=crate::journey::timestamp(&leg.expected_start)?;
+                return Some(serde_json::json!({
+                    "id": format!("{}-{from}-{start}",line.id),
+                    "london":true, "line":line.id,"from":from,"to":to,
+                    "code":line.public_code,"start":start,"end":crate::journey::timestamp(&leg.expected_end)?
+                }));
+            }
             Some(serde_json::json!({
                 "id": leg.service_journey_id.as_ref()?,
                 "date": leg.service_date.as_ref()?,

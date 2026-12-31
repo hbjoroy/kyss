@@ -160,3 +160,21 @@ body:has(dialog.transit[open]) { overflow: hidden; }
     .area-picker { margin-bottom: 9px; }
     .area-picker button { min-height: 31px; }
 }
+
+/* Inferred locations use a different shape and colour from reported GPS fixes. */
+.forecast-map { margin: 10px 0 14px; border-radius: 16px; background: #fff; overflow: hidden; }
+.forecast-map kyss-route-map[data-active] { --tools-top: 8px; margin: 0; height: clamp(200px,32dvh,310px); }
+.forecast-caption { background: #fff5df; padding: 10px 14px; line-height: 1.4; font-size: .86rem; color: #6d390b; }
+.forecast-caption strong { display: block; font-size: .77rem; }
+.vehicle-marker.forecast-marker {
+    background: #8b4005; box-shadow: 0 0 0 6px #ffc35180, 0 2px 6px #66370b55;
+    padding: 1px 7px; border-radius: 9px; white-space: nowrap;
+}
+.forecast-controls button { color: #753600; }
+.forecast-controls button::before { background: #d07600; }
+.forecast-controls button[aria-pressed=true] { background: #853d00; }
+.forecast-controls button[aria-pressed=true]::before { background:#ffe4a4; }
+
+kyss-route-map[data-optional] { display: block; margin: 0 10px; }
+kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
+.forecast-map { position: relative; }

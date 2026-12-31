@@ -76,6 +76,8 @@ pub(super) struct Prediction {
     towards: Option<String>,
     current_location: Option<String>,
     expected_arrival: String,
+    timestamp: Option<String>,
+    time_to_live: Option<String>,
     vehicle_id: Option<String>,
     trip_id: Option<String>,
     direction: Option<String>,
@@ -218,10 +220,11 @@ impl London {
         (successes > 0).then(|| Board {
             name: place.name.clone(),
             arrivals: ordered(rows),
+            estimate: None,
             partial: place.partial || successes < place.ids.len(),
         })
     }
-    pub(super) async fn vehicle(&self, key: &str) -> Result<Board, StatusCode> {
+    pub(super) async fn vehicle(&self, key: &str, map: bool) -> Result<Board, StatusCode> {
         let parts = key.split(':').collect::<Vec<_>>();
         if parts.len() != 4 || !parts.iter().all(|s| valid(s)) {
             return Err(StatusCode::BAD_REQUEST);
@@ -238,12 +241,35 @@ impl London {
             .filter_map(|r| r.arrival(now, 3600))
             .collect();
         let mut arrivals = ordered(rows);
+        let mut estimate = None;
         if arrivals.len() >= 2
             && arrivals.iter().all(|a| a.stop.starts_with("TFL:Stop:4900"))
             && let Ok(Some(line)) =
                 tokio::time::timeout(std::time::Duration::from_secs(2), self.line(parts[1])).await
         {
             order_by_route(&mut arrivals, &line);
+            if map
+                && let Some(first) = arrivals.first()
+                && let Some(report) = list.iter().find(|p| {
+                    p.vehicle().as_deref() == Some(key)
+                        && first.stop.strip_prefix(STOP) == Some(p.naptan_id.as_str())
+                })
+            {
+                let millis = |s: &str| {
+                    DateTime::parse_from_rfc3339(s)
+                        .ok()
+                        .map(|t| t.timestamp_millis())
+                };
+                if let Some(generated) = report.timestamp.as_deref().and_then(millis) {
+                    estimate = super::estimate::forecast(
+                        &line,
+                        &arrivals,
+                        generated,
+                        report.time_to_live.as_deref().and_then(millis),
+                        Utc::now().timestamp_millis(),
+                    );
+                }
+            }
         }
         Ok(Board {
             name: arrivals
@@ -252,6 +278,7 @@ impl London {
                 .unwrap_or_default(),
             arrivals,
             partial: false,
+            estimate,
         })
     }
 }

@@ -16,6 +16,26 @@ pub struct Board {
     pub name: String,
     pub arrivals: Vec<Arrival>,
     pub partial: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Estimate>,
+}
+
+/// A time window and a route corridor. This is not a GPS observation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Estimate {
+    pub generated_ms: i64,
+    pub expires_ms: i64,
+    pub arrival_ms: i64,
+    pub travel_ms: i64,
+    pub previous: String,
+    pub next: String,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Section {
+    pub to: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

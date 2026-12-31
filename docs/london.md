@@ -32,6 +32,24 @@ følgjer London-tid, også når brukaren er i utlandet. TfL reknar ut overgangar
 - `GET /api/london/line?id=TFL:Line:victoria` gir vanlege traséar og
   stopp per retning. Linjekartet kan avvike frå ei reise med omkøyring.
 
+## Omtrentleg bussposisjon
+
+Når kartet er ope, ber Kyss om `map=true` på køyretøyoppslaget. Kyss
+viser eit oransje strekk og eit overslag langs den faktiske linjetraseen.
+Framdrifta er rekna frå tida fram til neste stopp og medianfarten på
+inntil fem komande strekningar. Særleg kø og lange opphald kan gi avvik.
+Dette er ein prognose laga i Kyss. Han er ikkje ei GPS-måling frå TfL.
+
+I reisekartet ser Kyss etter éin buss med rett linje og stopp innanfor
+90 sekund frå avgangstida, frå ti minutt før påstiging. Begge stoppa må
+liggje i rett rekkjefølgje på same tur. Ved tvil kan brukaren opne
+ein bestemt buss i sanntidslista. Ingen nye køyretøy blir kopla til ein
+tur medan brukaren følgjer han. Prognosen går ut seinast etter 90 sekund,
+ved utløp frå TfL eller ti sekund etter venta framkomst ved neste stopp.
+
+På tregt nett kan brukaren be om kartet eksplisitt. Datainnsparing,
+2G og dei minste skjermane held fram med å hoppe over kartet.
+
 ## Drift
 
 Tenaren deler mellomlager og førespurnadsgrense per prosess. Utan nøkkel

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 254 98" fill="none">
+  <defs>
+    <g id="capsule"><path stroke="#ffedca" stroke-width="1" d="M0-30V30"/><g fill="#ffedca"><circle cy="-30" r="2"/><circle cy="30" r="2"/></g></g>
+    <pattern id="windows" width="6" height="11" patternUnits="userSpaceOnUse">
+      <path d="M1 10V4L3 2l2 2v6" fill="#9e5532"/><path d="M3 6v4" stroke="#ffe5a0"/>
+    </pattern>
+    <g id="spire" fill="#ffc669"><path d="M-2 0v-9l2-6 2 6V0"/><path d="M0-5v-4" stroke="#b26738" stroke-width="1.6"/></g>
+  </defs>
+  <!-- Thames skyline -->
+  <circle cx="143" cy="34" r="18" fill="#ffe3a0"/>
+  <path d="M6 95V83h9V67h9v8h7V58h6v9h7v-8h11v15h8V56h11v5h9V46h11v20h11v-9h13v11h10V50h9v5h8V42h6V32h4v22h7V39h9v28h20V54h10v9h7v-9h10v12h12V53h10v-9h8v19h6v32Z" fill="#306ed1"/>
+  <path d="m21 88 14-64 6 64m60 0 7-45 9 45" fill="#94d3f1"/>
+  <path d="m29 88 6-64 6 64" fill="#225ab9"/>
+  <path d="M0 97v-9h11V75h9v5h10v-6h15V63h6v12h14v-7h8v6h16v-9h8v11h12v-5h14V59h12v9h6v-5h6v8h10v22h97v5H0Z" fill="#124fae"/>
+  <!-- The wheel and its two supports -->
+  <g transform="translate(72 51)">
+    <circle r="30" stroke="#ffedca" stroke-width="2"/>
+    <use href="#capsule"/><use href="#capsule" transform="rotate(18)"/><use href="#capsule" transform="rotate(36)"/>
+    <use href="#capsule" transform="rotate(54)"/><use href="#capsule" transform="rotate(72)"/><use href="#capsule" transform="rotate(90)"/>
+    <use href="#capsule" transform="rotate(108)"/><use href="#capsule" transform="rotate(126)"/><use href="#capsule" transform="rotate(144)"/><use href="#capsule" transform="rotate(162)"/>
+    <path d="M-13 45 0 0l12 45" stroke="#fff4dc" stroke-width="3"/>
+    <circle r="3.5" fill="#fff4dc"/>
+  </g>
+  <!-- Westminster -->
+  <path d="M152 97V66h12V53h12v12h8v-4h38V50h13v14h7V53h12v44Z" fill="#ffb45d"/>
+  <path d="M155 97V74h16V65h41V53h7v12h25v-8h10v40" fill="#ffd47d"/>
+  <path d="M153 71h101M175 62h68M154 83h100" stroke="#cc7940" stroke-width="2"/>
+  <path fill="url(#windows)" d="M154 73h100v23H154z"/>
+  <path d="M160 66h16v-9l-8-10-8 10zm54-4h24v-9l-12-8-12 8zm26-3h14V44l-14 9z" fill="#204c91"/>
+  <use href="#spire" x="156" y="72"/><use href="#spire" x="169" y="67"/><use href="#spire" x="211" y="66"/>
+  <use href="#spire" x="227" y="58"/><use href="#spire" x="239" y="66"/><use href="#spire" x="251" y="53"/>
+  <!-- Elizabeth Tower -->
+  <path d="M179 96V40h23v56" fill="#ffd275"/>
+  <path d="M196 96V40h6v56" fill="#e79347"/>
+  <path d="M179 40l6-13h12l5 13zm5-14 6-16 6 16" fill="#123f86"/>
+  <path d="M190 4v9m-7 14h14m-20 14h27m-26 22h25m-24 4h23" stroke="#ffda84" stroke-width="2"/>
+  <path d="M183 96V70m5 26V70m5 26V70m5 26V70" stroke="#a05d36" stroke-width="2.5"/>
+  <circle cx="190" cy="52" r="9" fill="#fff9d8" stroke="#a15b27" stroke-width="1.7"/>
+  <path d="M186 49l4 3 2-6" stroke="#123f86" stroke-width="1.9" stroke-linecap="round"/>
+  <!-- Bridge and double-decker -->
+  <path d="M0 85h160v13h-9a17 7 0 0 0-34 0h-6a17 7 0 0 0-34 0h-6a17 7 0 0 0-34 0h-6a17 7 0 0 0-34 0Z" fill="#81d5dc"/>
+  <path d="M0 86h160" stroke="#1854a6" stroke-width="2"/>
+  <rect x="97" y="68" width="31" height="16" rx="3" fill="#ff5b42"/>
+  <path d="M100 72h26m-26 7h26" stroke="#132f68" stroke-width="3.5" stroke-dasharray="5 2"/>
+  <g fill="#12386f"><circle cx="104" cy="84" r="2.7"/><circle cx="122" cy="84" r="2.7"/></g>
+</svg>

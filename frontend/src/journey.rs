@@ -23,7 +23,14 @@ pub async fn fetch_journey(
     }
     let (count, include_geometry) = match scope {
         JourneyScope::Favourite => (3, false),
-        JourneyScope::Search => (5, crate::components::route_map::map_enabled()),
+        JourneyScope::Search => (
+            5,
+            if kyss_shared::london::endpoint(from) {
+                crate::components::route_map::map_available()
+            } else {
+                crate::components::route_map::map_enabled()
+            },
+        ),
     };
     let body = serde_json::to_string(&JourneyRequest {
         from: from.into(),

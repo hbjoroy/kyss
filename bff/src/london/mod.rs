@@ -2,6 +2,7 @@
 //! sending the same query to both providers.
 mod address;
 mod arrivals;
+mod estimate;
 mod journey;
 mod line;
 
@@ -233,6 +234,8 @@ fn time(s: &str) -> Option<String> {
 #[derive(Deserialize)]
 struct Id {
     id: String,
+    #[serde(default)]
+    map: bool,
 }
 
 async fn board(
@@ -250,7 +253,7 @@ async fn vehicle(
     Extension(client): Extension<Arc<London>>,
     Query(query): Query<Id>,
 ) -> Result<Json<Board>, StatusCode> {
-    client.vehicle(&query.id).await.map(Json)
+    client.vehicle(&query.id, query.map).await.map(Json)
 }
 async fn line(
     Extension(client): Extension<Arc<London>>,

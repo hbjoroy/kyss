@@ -76,6 +76,7 @@ function routeStyle(data) {
             base: {type: 'vector', url: 'https://tiles.openfreemap.org/planet'},
             dem: terrain,
             relief: {...terrain},
+            forecast: {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
             approach: {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
             route: {type: 'geojson', data, tolerance: 0.2}
         },
@@ -106,6 +107,8 @@ function routeStyle(data) {
                 filter: ['==', 'walk', false]},
             {...line('walks', {'line-color': '#475e82', 'line-width': 3, 'line-dasharray': [1,2]}),
                 filter: ['==', 'walk', true]},
+            {...line('estimate-band', {'line-color':'#ffa728','line-width':18,'line-opacity':.36}), source:'forecast'},
+            {...line('estimate-path', {'line-color':'#a44900','line-width':3.5,'line-dasharray':[2,1.5]}), source:'forecast'},
             {id: 'stops', type: 'circle', source: 'route', filter: ['==', '$type', 'Point'],
                 paint: {
                     'circle-color': ['case', ['get', 'last'], '#164baf', '#fff'],
@@ -140,7 +143,10 @@ function camera(lib, data, container, padding, vehicles = []) {
 }
 
 export async function drawRoute(host, legs, signal) {
-    const data = features(legs);
+    const standaloneEstimate = host.hasAttribute('data-estimate');
+    const preview = estimate => features(estimate.sections.slice(0,3).map(({path}) =>
+        ({path,walk:false,stops:decodePath(path).slice(-1)})));
+    let data = standaloneEstimate ? preview(JSON.parse(host.dataset.estimate)) : features(legs);
     const lib = await loadMapLibre();
     if (signal.aborted) return;
     host.innerHTML = `
@@ -321,6 +327,12 @@ export async function drawRoute(host, legs, signal) {
         if (following) {
             const target = positions.find(p => p.id === following);
             if (!target) return overview.click();
+            if (target.estimated) {
+                // Avoid implying building-level precision for inferred positions.
+                if (in3d) perspective(false,false);
+                map.jumpTo({center:target.point,zoom:14.3,pitch:0,bearing:0});
+                return;
+            }
             viewStop(target.point);
             // Refining the terrain on a long zoom can move the marker off
             // centre. Only correct the camera if this is still the latest fix.
@@ -349,7 +361,25 @@ export async function drawRoute(host, legs, signal) {
         wholeRoute = {type: 'FeatureCollection', features: [...data.features, ...extra]};
         if (overview.hidden) fitRoute();
     }
-    if (host.dataset.services !== '[]') {
+    const rides = JSON.parse(host.dataset.services || '[]');
+    if (standaloneEstimate || rides.some(t=>t.london)) {
+        let currentPath;
+        const display = (prediction, approach) => {
+            const path = prediction?.sections[0].path;
+            if (path===currentPath) return;
+            currentPath=path;
+            const features=path ? [{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:decodePath(path)}}] : [];
+            map.getSource('forecast').setData({type:'FeatureCollection',features});
+            if (standaloneEstimate && prediction) {
+                data=preview(prediction);
+                map.getSource('route').setData(data);
+            }
+            showApproach(approach);
+        };
+        import('./forecast.js').then(({trackEstimate})=>{
+            if (!signal.aborted) trackEstimate(host,map,lib,signal,decodePath,locate,display,rides.filter(t=>t.london));
+        }).catch(()=>{}); // The underlying route remains usable without predictions.
+    } else if (rides.length) {
         import('./vehicles.js').then(({trackVehicles}) => {
             if (!signal.aborted) trackVehicles(host, map, lib, signal, locate, showApproach);
         }).catch(() => {}); // Positions are optional even when the map works.

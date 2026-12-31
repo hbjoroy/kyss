@@ -59,12 +59,17 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
     let nav = expect_context::<Navigation>();
     let endpoint = if vehicle { "vehicle" } else { "stop" };
     let url = format!("/api/london/{endpoint}?id={}", encode(&id));
+    let clock = expect_context::<crate::app::Clock>().0;
     let (data, set) = signal(None::<Option<Board>>);
     let (stale, mark) = signal(false);
     spawn_local_scoped_with_cancellation(async move {
         loop {
             if !document().hidden() {
-                let board = fetch::<Board>(&url).await;
+                let board = if vehicle && crate::components::route_map::map_available() {
+                    fetch::<Board>(&format!("{url}&map=true")).await
+                } else {
+                    fetch::<Board>(&url).await
+                };
                 let has_previous = data.with_untracked(|d| matches!(d, Some(Some(_))));
                 mark.set(board.is_none() && has_previous);
                 if board.is_some() || !has_previous {
@@ -75,6 +80,13 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
                 gloo_timers::future::TimeoutFuture::new(2000).await
             }
         }
+    });
+    let estimate = Memo::new(move |_| {
+        data.with(|v| {
+            let board = v.as_ref()?.as_ref()?;
+            let forecast = board.estimate.as_ref()?;
+            (forecast.expires_ms > clock.get()).then(|| forecast.clone())
+        })
     });
     view! {
         <Show when=move ||stale.get()><p class="bulletin">"Oppdatering forseinka. Viser siste melding."</p></Show>
@@ -97,11 +109,28 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
                 {inconsistent.then(||view!{<p class="station-update">"Tidene frå TfL sprikjer. Stoppa er viste i linjerekkjefølgje."</p>})}
                 {location.map(|s|view!{<p class="live-location">{s}</p>})}
                 {b.partial.then(||view!{<p class="station-update">"Viser eit utval av plattformene på denne stasjonen."</p>})}
+            }.into_any()
+        })}
+        <Show when=move ||estimate.with(Option::is_some)>
+            <div class="forecast-map">
+                <kyss-route-map role="region" aria-label="Omtrentleg bussposisjon"
+                    data-estimate=move || estimate.with(|e|serde_json::to_string(e).unwrap_or_default())
+                    data-code=move || data.with(|v|v.as_ref().and_then(|v|v.as_ref()).and_then(|b|b.arrivals.first()).map(|a|a.code.clone()).unwrap_or_default())
+                    data-route="[]" data-services="[]" />
+                <div class="forecast-caption">
+                    <strong>"Omtrentleg posisjon frå TfL-prognosar · utan GPS"</strong>
+                    {move ||estimate.with(|e|e.as_ref().map(|e|format!("{} → {}",e.previous,e.next)))}
+                </div>
+            </div>
+        </Show>
+        {move ||data.with(|v|{
+            let b=v.as_ref()?.as_ref()?;
+            Some(view!{
                 <div class="visit-list">
                     {b.arrivals.is_empty().then(||view!{<p class="no-results">"TfL har ingen komande sanntidsmeldingar her no."</p>})}
                     {b.arrivals.iter().map(|r|visit(r,vehicle)).collect_view()}
                 </div>
-            }.into_any()
+            })
         })}
         <Attribution/>
     }

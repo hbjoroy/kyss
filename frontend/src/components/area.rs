@@ -11,6 +11,9 @@ pub enum Area {
     London,
 }
 
+#[derive(Clone, Copy)]
+pub struct HeaderArea(pub RwSignal<Area>);
+
 fn device_zone() -> String {
     let options = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
         .resolved_options();
@@ -67,6 +70,8 @@ pub fn AreaPicker(
     destination: RwSignal<String>,
     #[prop(optional)] time: Option<RwSignal<Option<String>>>,
 ) -> impl IntoView {
+    let header = expect_context::<HeaderArea>().0;
+    Effect::new(move |_| header.set(area.get()));
     let change = move |next: Area| {
         if next != area.get_untracked() {
             from.set(None);

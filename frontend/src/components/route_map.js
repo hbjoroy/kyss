@@ -3,10 +3,13 @@
 const screenSize = matchMedia('(min-width: 380px) and (min-height: 430px)');
 const link = navigator.connection;
 
-export function mapEnabled() {
+export function mapAvailable() {
     return screenSize.matches && navigator.onLine && !link?.saveData &&
-        !!window.WebGL2RenderingContext &&
-        !['slow-2g', '2g', '3g'].includes(link?.effectiveType) &&
+        !!window.WebGL2RenderingContext && !['slow-2g','2g'].includes(link?.effectiveType);
+}
+
+export function mapEnabled() {
+    return mapAvailable() && link?.effectiveType !== '3g' &&
         !(link?.downlink < 1 || link?.rtt >= 600);
 }
 
@@ -14,6 +17,8 @@ class RouteMap extends HTMLElement {
     connectedCallback() {
         const events = new AbortController();
         this.events = events;
+        this.london = this.hasAttribute('data-estimate') ||
+            JSON.parse(this.dataset.services || '[]').some(s => s.london);
         const observer = new IntersectionObserver(([entry]) => {
             this.visible = entry.isIntersecting;
             this.sync();
@@ -38,11 +43,27 @@ class RouteMap extends HTMLElement {
     }
 
     sync() {
-        if (!this.isConnected || !mapEnabled()) {
+        if (!this.isConnected || !mapAvailable()) {
             this.stop();
+        } else if (!mapEnabled() && !this.optedIn) {
+            if (this.hasAttribute('data-optional')) return;
+            this.stop();
+            if (this.london) {
+                // Roaming can look like 3G even on a fast connection. Keep
+                // the sketch small and defer map tiles until explicitly asked.
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'text-button';
+                button.textContent = 'Vis kart på tregt nett';
+                button.onclick = () => { this.optedIn = true; this.sync(); };
+                this.setAttribute('data-optional','');
+                this.append(button);
+            }
         } else if (!this.visible || document.hidden) {
             if (!this.hasAttribute('data-ready')) this.stop();
         } else if (!this.job && !this.failed) {
+            this.removeAttribute('data-optional');
+            this.replaceChildren();
             const job = new AbortController();
             this.job = job;
             // Scrolling past an expanded card should not start a download.
@@ -76,6 +97,7 @@ class RouteMap extends HTMLElement {
         this.job?.abort();
         this.job = null;
         this.removeAttribute('data-active');
+        this.removeAttribute('data-optional');
         delete this.dataset.selected;
         this.replaceChildren();
         if (this.hasAttribute('data-ready')) {

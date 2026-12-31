@@ -40,12 +40,12 @@ COPY frontend/sw.js frontend/sw.js
 
 # wasm-bindgen's snippet directory is stable across edits. Give its module
 # a content address before Trunk computes the import and integrity hashes.
-# The other three scripts are copied as-is and share a cache key.
+# The other scripts are copied as-is and share a cache key.
 RUN cd frontend \
  && adapter=$(sha256sum src/components/route_map.js | cut -c1-16) \
  && mv src/components/route_map.js "src/components/route_map-$adapter.js" \
  && sed -i "s/route_map[.]js/route_map-$adapter.js/g" src/components/route_map.rs \
- && assets=$(sha256sum sw.js public/route-layer.js public/vehicles.js | sha256sum | cut -c1-16) \
+ && assets=$(sha256sum sw.js public/route-layer.js public/vehicles.js public/forecast.js | sha256sum | cut -c1-16) \
  && sed -i "s/?v=dev/?v=$assets/g" index.html
 
 RUN touch shared/src/lib.rs && find frontend/src -name '*.rs' -exec touch {} + \
