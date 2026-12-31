@@ -20,8 +20,15 @@ fn NextDeparture(from: String, to: String, minimum: u32, bus_only: bool) -> impl
     // Cache a few alternatives so the next departure takes over between refreshes.
     spawn_local_scoped_with_cancellation(async move {
         loop {
-            let response =
-                fetch_journey(&from, &to, None, minimum, bus_only, JourneyScope::Favourite).await;
+            let response = fetch_journey(
+                kyss_shared::JourneyOrigin::Stop(from.clone()),
+                &to,
+                None,
+                minimum,
+                bus_only,
+                JourneyScope::Favourite,
+            )
+            .await;
             set_preview.set(match response {
                 Ok(r) => Preview::Ready(
                     r.trip_patterns

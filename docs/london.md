@@ -47,6 +47,21 @@ ein bestemt buss i sanntidslista. Ingen nye køyretøy blir kopla til ein
 tur medan brukaren følgjer han. Prognosen går ut seinast etter 90 sekund,
 ved utløp frå TfL eller ti sekund etter venta framkomst ved neste stopp.
 
+## Søk frå «Her eg er»
+
+Vel «Her eg er» ved Frå og fyll ut Til som vanleg. «Vis avgangar» og
+«Oppdater posisjon» ber kvar om éi måling. Søk frå telefonen fungerer
+utan kart, også med «Berre buss». Første klokkeslett er når du bør gå.
+Ved gange til eit stopp viser resultatet også når du skal gå om bord.
+
+`POST /api/journey` godtek eit objekt med `latitude` og `longitude` i
+`from` i tillegg til den vanlege stopp-ID-en. Nettlesaren rundar av til fem
+desimalar. Både appen og tenaren sjekkar området før vidareformidling.
+TfL planlegg London-reiser, Entur planlegg norske reiser. Posisjonen går
+ikkje i Kyss-lenkjer, favorittar, nylege stopp eller delt mellomlager.
+Ei måling eldre enn 30 sekund eller med uvisse over 250 m blir avvist.
+Vel krysset i Frå-feltet for å byte tilbake til eit fast stopp.
+
 ## Finn fram til haldeplassen
 
 «Vis meg» ber om posisjon medan kartet er synleg. Den blå prikken følgjer
@@ -58,8 +73,10 @@ Det raude merket viser det første påstigingspunktet i reisa. For London-bussar
 bruker Kyss koordinatane til avgangsstoppet og viser bokstaven frå skiltet når
 TfL oppgir han. GPS kan vise feil side av gata. Sjekk skiltet og retninga.
 
-«Vis meg» deler ingen GPS-koordinatar med Kyss eller TfL. Kartleverandørane
-får som før vite kva kartfliser som blir lasta. «Gangrute» ber om eige samtykke
+«Vis meg» deler ingen nye GPS-koordinatar med Kyss eller TfL. Kartleverandørane
+får som før vite kva kartfliser som blir lasta. Når du er nær starten på
+første gangetappe, viser kartet den planlagde gangvegen direkte.
+«Gangrute» og «Ny gangrute» ber om eige samtykke
 før kvart oppslag. Etter stadfesting sender nettlesaren to koordinatpar til
 `POST /api/london/walk` i meldingskroppen. Kyss rundar av til fem desimalar
 og spør [TfL Journey Planner](https://api.tfl.gov.uk/swagger/docs/v1) om

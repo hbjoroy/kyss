@@ -3,8 +3,8 @@ use super::{
     notices::{self, Situation},
 };
 use kyss_shared::{
-    Boarding, IntermediateStop, JourneyRequest, JourneyResult, Leg, LineSummary, TransportMode,
-    TripPattern,
+    Boarding, IntermediateStop, JourneyOrigin, JourneyRequest, JourneyResult, Leg, LineSummary,
+    TransportMode, TripPattern,
 };
 use serde::{Deserialize, Serialize};
 
@@ -104,8 +104,10 @@ struct TripVariables {
 }
 
 #[derive(Serialize)]
-struct LocationInput {
-    place: String,
+#[serde(untagged)]
+enum LocationInput {
+    Place { place: String },
+    Point { coordinates: kyss_shared::Position },
 }
 
 // --- GraphQL response types (internal to BFF) ---
@@ -251,8 +253,11 @@ impl EnturClient {
         let request = GraphQLRequest {
             query: format!("{TRIP_QUERY}{}", notices::FIELDS),
             variables: TripVariables {
-                from: LocationInput { place: req.from },
-                to: LocationInput { place: req.to },
+                from: match req.from {
+                    JourneyOrigin::Stop(place) => LocationInput::Place { place },
+                    JourneyOrigin::Position(coordinates) => LocationInput::Point { coordinates },
+                },
+                to: LocationInput::Place { place: req.to },
                 date_time: req.date_time,
                 num_trip_patterns: req.num_results.or(Some(5)),
                 transfer_slack: req.min_transfer_minutes.map(|m| m * 60),

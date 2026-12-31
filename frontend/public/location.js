@@ -44,7 +44,17 @@ export function watchTraveller(geo, signal, update, fail) {
     } catch { error(); }
 }
 
-export function installLocation({host, map, lib, signal, decodePath, enter, leave, reset,
+// Reuse the planner's actual first walk when it agrees with both the
+// current fix and the boarding point. A transfer walk belongs to another leg.
+export function approachWalk(legs, target, fix, decodePath) {
+    if (!legs[0]?.walk || fix.accuracy > 75 || (!target && legs.length !== 1)) return;
+    const points = decodePath(legs[0].path);
+    if (metres(points[0], fix.point) > 40) return;
+    if (target && metres(points.at(-1), target.point) > 20) return;
+    return {points, planned:true};
+}
+
+export function installLocation({host, map, lib, signal, legs, decodePath, enter, leave, reset,
     geo}) {
     const target = JSON.parse(host.dataset.boarding || 'null');
     const actions = host.querySelector('.map-actions');
@@ -140,7 +150,7 @@ export function installLocation({host, map, lib, signal, decodePath, enter, leav
         const bounds = new lib.LngLatBounds();
         if (fix) bounds.extend(fix.point);
         if (target && (!fix || distance() <= 3000)) bounds.extend(target.point);
-        if (route && (!fix || distance() <= 3000)) for (const point of route.points) bounds.extend(point);
+        if (route && (!target || !fix || distance() <= 3000)) for (const point of route.points) bounds.extend(point);
         // Leave room for the sign above its exact anchor, the zoom control
         // and the journey sheet. Use jumpTo to avoid fetching tiles in flight.
         const box = host.getBoundingClientRect();
@@ -160,7 +170,8 @@ export function installLocation({host, map, lib, signal, decodePath, enter, leav
     function render() {
         const far = target && fix && distance() > 3000;
         const warning = target && fix?.accuracy > 12 ? 'GPS kan vise feil side av vegen. Sjekk skiltet.' : '';
-        const summary = route ? route.distance + ' m · ' + route.minutes + ' min frå start' : '';
+        const summary = route?.planned ? 'Gangveg frå reiseplanen' :
+            route ? route.distance + ' m · ' + route.minutes + ' min frå start' : '';
         const status = error || (!fix ? 'Finn posisjonen din …' : far ?
             'Over 3 km til stoppet.' : [summary, warning].filter(Boolean).join(' · '));
         if (note.textContent !== status) note.textContent = status;
@@ -215,6 +226,8 @@ export function installLocation({host, map, lib, signal, decodePath, enter, leav
                 here.addTo(map);
                 dot.setAttribute('role', 'presentation');
                 dot.tabIndex = -1;
+                route = approachWalk(legs, target, next, decodePath);
+                if (route) path(route.points);
             }
             fix = next;
             if (!canWalk()) confirm.hidden = true;

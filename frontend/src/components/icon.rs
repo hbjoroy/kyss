@@ -16,6 +16,9 @@ pub const FAVOURITE_ICONS: [(&str, &str); 9] = [
 #[component]
 pub fn Icon(#[prop(into)] name: String) -> impl IntoView {
     let path = match name.as_str() {
+        "locate" => {
+            "M12 1v4m0 14v4M1 12h4m14 0h4M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
+        }
         "pin" => "M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
         "edit" => "M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1z M14 6l4 4",
         "check" => "m4 12 5 5L20 6",

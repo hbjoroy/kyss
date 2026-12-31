@@ -325,6 +325,21 @@ main { padding: 12px 17px; }
     font-weight: 500;
 }
 
+/* The location choice shares the From label row. Once selected it takes
+   the place of the input, so the destination stays at the same height. */
+.here-choice {
+    position: absolute; top: -9px; right: 0; min-height: 36px; padding: 0 4px;
+    display: flex; align-items: center; gap: 5px; border-radius: 10px;
+    color: var(--primary); font-size: .87rem; font-weight: 650;
+}
+.here-choice svg { width: 17px; height: 17px; }
+.here-choice.chosen {
+    position: static; width: 100%; padding: 10px 14px; font-size: 1rem;
+    background: #edf4ff; border: 1px solid #abc8f4; border-radius: var(--radius-sm);
+}
+.here-choice span { margin-left: auto; font-size: 1.3rem; line-height: 1; }
+.position-note { color: var(--text-secondary); font-size: .82rem; margin: 0 0 9px; }
+
 /* --- Search Page --- */
 .search-form {
     background: var(--surface);

@@ -1,4 +1,4 @@
-use super::area::Area;
+use super::{area::Area, icon::Icon};
 use kyss_shared::Stop;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -15,11 +15,15 @@ pub fn StopSearch(
     #[prop(into)] label: String,
     selection: RwSignal<Option<Stop>>,
     display_value: RwSignal<String>,
+    /// Only the search origin can be a temporary device position.
+    #[prop(optional)]
+    here: Option<RwSignal<bool>>,
     /// The stop currently selected in the opposite field (to filter recents)
     #[prop(optional)]
     opposite_stop: Option<RwSignal<Option<Stop>>>,
 ) -> impl IntoView {
     let input_value = display_value;
+    let is_here = move || here.is_some_and(|value| value.get());
     let suggestions = RwSignal::new(Vec::<Stop>::new());
     let show_suggestions = RwSignal::new(false);
     let show_recents = RwSignal::new(false);
@@ -31,6 +35,9 @@ pub fn StopSearch(
     let error = RwSignal::new(false);
     Effect::new(move |_| {
         area.track();
+        if let Some(here) = here {
+            here.set(false);
+        }
         suggestions.set(vec![]);
         show_recents.set(false);
         show_suggestions.set(false);
@@ -159,9 +166,26 @@ pub fn StopSearch(
     view! {
         <div class="stop-search">
             <label for=label.clone()>{label.clone()}</label>
+            {here.map(|here| view!{
+                <button class="here-choice" class:chosen=is_here type="button"
+                    aria-pressed=move ||is_here().to_string()
+                    on:click=move |_|{
+                        let choose=!here.get_untracked();
+                        selection.set(None);
+                        input_value.set(String::new());
+                        show_recents.set(false);
+                        show_suggestions.set(false);
+                        suggestions.set(vec![]);
+                        has_typed.set(false);
+                        here.set(choose);
+                    }>
+                    <Icon name="locate" />"Her eg er"
+                    <span aria-hidden="true" hidden=move ||!is_here()>"×"</span>
+                </button>
+            })}
             <input
                 type="text"
-                id=label class="stop-input"
+                id=label class="stop-input" hidden=is_here disabled=is_here
                 prop:value=input_value
                 on:input=on_input
                 on:focus=on_focus

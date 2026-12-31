@@ -1,6 +1,6 @@
 use crate::components::area::{Area, AreaPicker, Attribution, BusChoice};
 use crate::components::transit::{Navigation, Page};
-use kyss_shared::{JourneyResult, Stop, TripType};
+use kyss_shared::{JourneyOrigin, JourneyResult, Stop, TripType};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::{use_navigate, use_query_map};
@@ -10,11 +10,12 @@ use crate::components::icon::{Icon, IconPicker};
 use crate::components::journey_results::JourneyResults;
 use crate::components::stop_search::StopSearch;
 use crate::components::time_picker::TimePicker;
-use crate::journey::{JourneyScope, fetch_journey};
+use crate::journey::{JourneyScope, current_origin, fetch_journey};
 use crate::storage::AppDataSignal;
 
 enum Search {
     Editing,
+    Locating(u32),
     Loading,
     Results(JourneyResult),
     Error(String),
@@ -86,24 +87,72 @@ pub fn SearchPage() -> impl IntoView {
     let selected_time = RwSignal::new(linked_time);
     let min_transfer = RwSignal::new(app_data.data.get_untracked().min_transfer_minutes);
 
+    // A device origin is a choice for this search only, never a Stop.
+    let here = RwSignal::new(false);
+    let accuracy = RwSignal::new(None::<u32>);
+    let generation = StoredValue::new(0u32);
     let state = RwSignal::new(Search::Editing);
     let editing = move || state.with(|s| matches!(s, Search::Editing));
     let loading = move || state.with(|s| matches!(s, Search::Loading));
-    let can_search = move || from_stop.with(Option::is_some) && to_stop.with(Option::is_some);
+    let locating = move || state.with(|s| matches!(s, Search::Locating(_)));
+    let can_search =
+        move || (here.get() || from_stop.with(Option::is_some)) && to_stop.with(Option::is_some);
     let save_open = RwSignal::new(false);
 
     let do_search = move || {
-        let (Some(from), Some(to)) = (from_stop.get_untracked(), to_stop.get_untracked()) else {
+        let Some(to) = to_stop.get_untracked() else {
             return;
         };
+        let from = from_stop.get_untracked();
+        let use_position = here.get_untracked();
+        if !use_position && from.is_none() {
+            return;
+        }
+        let london = area.get_untracked() == Area::London;
+        if london != kyss_shared::london::endpoint(&to.id) {
+            state.set(Search::Error("Vel eit reisemål i same reiseområde.".into()));
+            return;
+        }
         let time = selected_time.get_untracked();
         let minimum = min_transfer.get_untracked();
-        let bus = area.get_untracked() == Area::London && bus_only.get_untracked();
+        let bus = london && bus_only.get_untracked();
         save_open.set(false);
-        state.set(Search::Loading);
+        accuracy.set(None);
+        let attempt = generation.get_value().wrapping_add(1);
+        generation.set_value(attempt);
+        state.set(if use_position {
+            Search::Locating(attempt)
+        } else {
+            Search::Loading
+        });
         spawn_local(async move {
+            let origin = if use_position {
+                let fix = current_origin(london).await;
+                // A late permission response must never send coordinates after
+                // leaving, cancelling or starting a new search.
+                if state.try_with_untracked(|s| matches!(s,Search::Locating(id) if *id == attempt))
+                    != Some(true)
+                {
+                    return;
+                }
+                match fix {
+                    Ok((origin, metres)) => {
+                        accuracy.set(Some(metres));
+                        state.set(Search::Loading);
+                        origin
+                    }
+                    Err(err) => {
+                        state.set(Search::Error(err));
+                        return;
+                    }
+                }
+            } else if let Some(stop) = from {
+                JourneyOrigin::Stop(stop.id)
+            } else {
+                return;
+            };
             let response = fetch_journey(
-                &from.id,
+                origin,
                 &to.id,
                 time.as_deref(),
                 minimum,
@@ -123,6 +172,9 @@ pub fn SearchPage() -> impl IntoView {
     }
 
     let swap_stops = move |_| {
+        if here.get_untracked() {
+            return;
+        }
         let from = from_stop.get_untracked();
         let to = to_stop.get_untracked();
         from_display.set(to.as_ref().map(|s| s.name.clone()).unwrap_or_default());
@@ -158,7 +210,7 @@ pub fn SearchPage() -> impl IntoView {
         <div class="search-page">
             <div class="row-heading search-nav">
                 <a class="text-button" href="/"><Icon name="back" />"Framsida"</a>
-                <Show when=move || !editing() && !unchanged()>
+                <Show when=move || !editing() && !here.get() && !unchanged()>
                     <button class="text-button" on:click=move |_|save_open.update(|v|*v = !*v)>
                         <Icon name="star" />{move || if save_open.get() { "Lukk" } else { "Lagre" }}
                     </button>
@@ -168,10 +220,10 @@ pub fn SearchPage() -> impl IntoView {
                 <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display time=selected_time />
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
-                        <StopSearch area=area bus_only=bus_only label="Frå" selection=from_stop display_value=from_display opposite_stop=to_stop />
+                        <StopSearch area=area bus_only=bus_only label="Frå" here=here selection=from_stop display_value=from_display opposite_stop=to_stop />
                         <StopSearch area=area bus_only=bus_only label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
                     </div>
-                    <button class="swap-btn" on:click=swap_stops disabled=move || !can_search() aria-label="Snu reisa">
+                    <button class="swap-btn" hidden=move ||here.get() on:click=swap_stops disabled=move || !can_search() aria-label="Snu reisa">
                         <Icon name="swap" />
                     </button>
                 </div>
@@ -181,6 +233,13 @@ pub fn SearchPage() -> impl IntoView {
                             "Sjå sanntid frå "{stop.name}
                         </button>
                     })}
+                <Show when=move ||here.get()>
+                    <p class="position-note">{move || if area.get()==Area::London {
+                        "Når du søkjer, deler Kyss posisjonen din med TfL éin gong."
+                    } else {
+                        "Når du søkjer, deler Kyss posisjonen din med Entur éin gong."
+                    }}</p>
+                </Show>
                 <BusChoice area=area bus_only=bus_only />
                 {move ||view!{<TimePicker selected_time=selected_time area=area.get() />}}
                 <Show when=move ||area.get()==Area::Norway fallback=||view!{
@@ -208,10 +267,14 @@ pub fn SearchPage() -> impl IntoView {
                     </div>
                     <div class="route-row">
                         <div class="route-labels">
-                            <div><span>"Frå"</span><Endpoint stop=from_stop name=from_display /></div>
+                            <div><span>"Frå"</span>
+                                <Show when=move ||here.get() fallback=move ||view!{<Endpoint stop=from_stop name=from_display />}>
+                                    <strong>"Her eg er"{move ||accuracy.get().map(|m|format!(" · ±{m} m"))}</strong>
+                                </Show>
+                            </div>
                             <div><span>"Til"</span><Endpoint stop=to_stop name=to_display /></div>
                         </div>
-                        <button class="text-button" disabled=loading on:click=swap_stops
+                        <button class="text-button" hidden=move ||here.get() disabled=loading on:click=swap_stops
                             aria-label="Snu reisa" title="Snu reisa">
                             <Icon name="swap" /><span>"Snu reisa"</span>
                         </button>
@@ -228,7 +291,7 @@ pub fn SearchPage() -> impl IntoView {
                         .and_then(|iso| chrono::DateTime::parse_from_rfc3339(&iso).ok())
                         .map(|d| d.format("Frå %d.%m. kl. %H:%M").to_string())
                         .unwrap_or_else(||"Neste avgangar".to_string())}</span>
-                    <button class="text-button" disabled=loading on:click=move |_|do_search()>"Oppdater"</button>
+                    <button class="text-button" disabled=move ||loading() || locating() on:click=move |_|do_search()>{move ||if here.get() {"Oppdater posisjon"}else{"Oppdater"}}</button>
                 </div>
                 <Show when=move || from_link.get() && selected_time.get()
                     .as_deref().and_then(crate::journey::timestamp)
@@ -239,6 +302,7 @@ pub fn SearchPage() -> impl IntoView {
 
             {move || state.with(|s| match s {
                 Search::Editing => ().into_any(),
+                Search::Locating(_) => view! { <p role="status" class="no-results">"Finn posisjonen din …"</p> }.into_any(),
                 Search::Loading => view! { <p role="status" class="no-results">"Hentar avgangar …"</p> }.into_any(),
                 Search::Error(err) => view! { <p role="alert" class="error-message">{err.clone()}</p> }.into_any(),
                 Search::Results(result) => {

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readOrigin} from '../src/origin.js';
 import {candidate, serves, pointAt} from '../public/forecast.js';
-import {metres, radiusPixels, watchTraveller} from '../public/location.js';
+import {approachWalk, metres, radiusPixels, watchTraveller} from '../public/location.js';
 import {tilted, closestStop} from '../public/route-layer.js';
 
 test('a pinch near street level keeps the last perspective until the opposite threshold', () => {
@@ -55,6 +56,21 @@ test('the uncertainty circle scales in metres and with zoom at the two Fulham ba
     assert.equal(radiusPixels(bay,16)*2, radiusPixels(bay,17));
 });
 
+test('Vis meg reuses only a nearby first walk ending at the boarding point', () => {
+    const first = {walk:true,path:'walk'};
+    const bus = {walk:false};
+    const fix = {point:[-.1947,51.48002], accuracy:8};
+    const target = {point:[-.19812,51.48023]};
+    const points = [fix.point,[-.195,51.4802],target.point];
+    const use = (legs, bay, start) => approachWalk(legs,bay,start,()=>points);
+    assert.deepEqual(use([first,bus],target,fix).points,points);
+    assert.deepEqual(use([first],null,fix).points,points);
+    assert.equal(use([bus,first],target,fix),undefined);
+    assert.equal(use([first,bus],fix,fix),undefined);
+    assert.equal(use([first,bus],target,{...fix,point:target.point}),undefined);
+    assert.equal(use([first,bus],target,{...fix,accuracy:300}),undefined);
+});
+
 test('live fixes use longitude first, ignore stationary headings and end with the map', () => {
     const {signal,abort} = controller();
     let send;
@@ -101,5 +117,34 @@ test('denials, stale readings and missing location services never create a pin',
         trigger?.();
         assert.match(error,issue==='denied' ? /tilgang/ : /Prøv/);
         assert.equal(cleared,geo ? 1 : 0);
+    }
+});
+
+test('each explicit origin search requests one fix, rounded and without tracking metadata', async () => {
+    let calls = 0;
+    const geo = {
+        getCurrentPosition(ok, fail, options) {
+            calls++;
+            assert.equal(options.enableHighAccuracy, true);
+            assert.ok(options.timeout <= 15000);
+            ok({timestamp:Date.now(), coords:{
+                latitude:51.4800215, longitude:-.1947012, accuracy:8.5, heading:180, speed:1.5
+            }});
+        }
+    };
+    assert.deepEqual(await readOrigin(geo), {latitude:51.48002,longitude:-.19470,accuracy:9});
+    assert.equal(calls,1);
+    await readOrigin(geo);
+    assert.equal(calls,2);
+});
+
+test('missing access, stale or inaccurate fixes cannot become search origins', async () => {
+    await assert.rejects(readOrigin(null), /nettlesaren/);
+    await assert.rejects(readOrigin({getCurrentPosition(ok,fail){ fail({code:1}); }}),/tilgang/);
+    for (const [age, accuracy] of [[0,900],[40000,10],[0,NaN]]) {
+        const geo = {getCurrentPosition(ok) {
+            ok({timestamp:Date.now()-age, coords:{latitude:51.48,longitude:-.19,accuracy}});
+        }};
+        await assert.rejects(readOrigin(geo),/usikker/);
     }
 });

@@ -1,8 +1,39 @@
 use chrono::{DateTime, FixedOffset};
 use gloo_timers::callback::Timeout;
-use kyss_shared::{JourneyRequest, JourneyResult, Leg, TransportMode, TripPattern};
+use kyss_shared::{
+    JourneyOrigin, JourneyRequest, JourneyResult, Leg, Position, TransportMode, TripPattern,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
+
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/src/origin.js")]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = readOrigin)]
+    async fn read_origin() -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>;
+}
+
+#[derive(serde::Deserialize)]
+struct Fix {
+    #[serde(flatten)]
+    position: Position,
+    accuracy: u32,
+}
+
+pub async fn current_origin(london: bool) -> Result<(JourneyOrigin, u32), String> {
+    let value = read_origin().await.map_err(|e| {
+        e.as_string()
+            .unwrap_or_else(|| "Fann ikkje posisjonen din. Vel eit stopp.".into())
+    })?;
+    let Fix { position, accuracy } = serde_wasm_bindgen::from_value(value)
+        .map_err(|_| "Fann ikkje posisjonen din. Prøv igjen.")?;
+    if !position.in_area(london) {
+        return Err(format!(
+            "Posisjonen er utanfor {}. Endre reiseområde eller vel eit stopp.",
+            if london { "London-området" } else { "Noreg" }
+        ));
+    }
+    Ok((JourneyOrigin::Position(position), accuracy))
+}
 
 pub enum JourneyScope {
     Favourite,
@@ -11,21 +42,26 @@ pub enum JourneyScope {
 
 /// Both favourite previews and full searches use the same transfer setting and ordering.
 pub async fn fetch_journey(
-    from: &str,
+    from: JourneyOrigin,
     to: &str,
     date_time: Option<&str>,
     transfer_minutes: u32,
     bus_only: bool,
     scope: JourneyScope,
 ) -> Result<JourneyResult, String> {
-    if kyss_shared::london::endpoint(from) != kyss_shared::london::endpoint(to) {
+    let london = kyss_shared::london::endpoint(to);
+    let address = |id: &str| id.starts_with(kyss_shared::london::ADDRESS);
+    let has_address = address(to) || matches!(&from,JourneyOrigin::Stop(id) if address(id));
+    if let JourneyOrigin::Stop(id) = &from
+        && kyss_shared::london::endpoint(id) != london
+    {
         return Err("Vel to stopp i same reiseområde.".into());
     }
     let (count, include_geometry) = match scope {
         JourneyScope::Favourite => (3, false),
         JourneyScope::Search => (
             5,
-            if kyss_shared::london::endpoint(from) {
+            if london {
                 crate::components::route_map::map_available()
             } else {
                 crate::components::route_map::map_enabled()
@@ -33,7 +69,7 @@ pub async fn fetch_journey(
         ),
     };
     let body = serde_json::to_string(&JourneyRequest {
-        from: from.into(),
+        from,
         to: to.into(),
         date_time: date_time.map(str::to_owned),
         num_results: Some(count),
@@ -68,11 +104,7 @@ pub async fn fetch_journey(
         .map_err(|_| "Ingen reisedata. Prøv igjen.")?;
     let mut result: JourneyResult =
         serde_wasm_bindgen::from_value(json).map_err(|_| "Klarte ikkje lese avgangane.")?;
-    if result.trip_patterns.is_empty()
-        && [from, to]
-            .iter()
-            .any(|s| s.starts_with(kyss_shared::london::ADDRESS))
-    {
+    if result.trip_patterns.is_empty() && has_address {
         return Err("Fann inga reise til eller frå adressa. Prøv fullt postnummer eller eit stopp i nærleiken.".into());
     }
     result

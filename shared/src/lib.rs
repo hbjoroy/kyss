@@ -39,9 +39,41 @@ pub struct LinePreference {
 
 // --- Journey request/response (app-level DTOs) ---
 
+/// Only a search can have a coordinate origin. Saved routes and recent
+/// selections continue to use Stop. Existing clients send a stop ID string.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum JourneyOrigin {
+    Stop(String),
+    Position(Position),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Position {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+impl Position {
+    /// Coarse service bounds prevent accidentally sending a fix to a planner
+    /// for another region. The planner chooses the actual stop.
+    pub fn in_area(self, london: bool) -> bool {
+        let Self {
+            latitude: lat,
+            longitude: lon,
+        } = self;
+        if london {
+            (51.2..=51.85).contains(&lat) && (-0.65..=0.35).contains(&lon)
+        } else {
+            ((57.7..=71.3).contains(&lat) && (4.0..=31.4).contains(&lon))
+                || ((74.0..=81.0).contains(&lat) && (9.0..=35.0).contains(&lon))
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JourneyRequest {
-    pub from: String,
+    pub from: JourneyOrigin,
     pub to: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub date_time: Option<String>,

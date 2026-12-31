@@ -324,7 +324,7 @@ export async function drawRoute(host, legs, signal) {
     });
 
     traveller = installLocation({
-        host, map, lib, signal, decodePath,
+        host, map, lib, signal, legs, decodePath,
         enter() {
             manual();
             perspective(false, false);

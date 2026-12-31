@@ -2,8 +2,8 @@ use super::{London, UK, stop_id, time, valid};
 use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
 use kyss_shared::{
-    Boarding, IntermediateStop, JourneyRequest, JourneyResult, Leg, LineSummary, Notice,
-    TransportMode, TripPattern,
+    Boarding, IntermediateStop, JourneyOrigin, JourneyRequest, JourneyResult, Leg, LineSummary,
+    Notice, TransportMode, TripPattern,
     london::{LINE, STOP},
 };
 use serde_json::Value;
@@ -24,7 +24,10 @@ impl London {
             }
             Some(ics.unwrap_or(id).to_owned())
         };
-        let from = resolve(&req.from).ok_or(StatusCode::BAD_REQUEST)?;
+        let from = match &req.from {
+            JourneyOrigin::Stop(id) => resolve(id).ok_or(StatusCode::BAD_REQUEST)?,
+            JourneyOrigin::Position(p) => format!("{:.5},{:.5}", p.latitude, p.longitude),
+        };
         let to = resolve(&req.to).ok_or(StatusCode::BAD_REQUEST)?;
         if from == to {
             return Err(StatusCode::BAD_REQUEST);
@@ -37,47 +40,50 @@ impl London {
         };
         let date = start.format("%Y%m%d").to_string();
         let clock = start.format("%H%M").to_string();
-        let key = (
-            from.clone(),
-            to.clone(),
-            format!("{date}{clock}"),
-            req.include_geometry,
-            req.bus_only,
-        );
-        let result = self
-            .journeys
-            .get(key, async {
-                let mut params = vec![
-                    ("date", date.as_str()),
-                    ("time", clock.as_str()),
-                    ("timeIs", "departing"),
-                    ("useRealTimeLiveArrivals", "true"),
-                    ("calcOneDirection", "true"),
-                    ("alternativeWalking", "false"),
-                    ("applyHtmlMarkup", "false"),
-                ];
-                if req.bus_only {
-                    params.push(("mode", "bus"));
-                }
-                let data: Value = self
-                    .fetch(&format!("Journey/JourneyResults/{from}/to/{to}"), &params)
-                    .await?;
-                if data.get("toLocationDisambiguation").is_some()
-                    || data.get("fromLocationDisambiguation").is_some()
-                {
-                    return Some(JourneyResult {
-                        trip_patterns: vec![],
-                    });
-                }
-                let mut result = parse(&data, req.include_geometry)?;
-                if req.bus_only {
-                    result.trip_patterns.retain(bus_trip);
-                }
-                Some(result)
-            })
-            .await
-            .ok_or(StatusCode::BAD_GATEWAY)?;
-        let mut copy = (*result).clone();
+        let query = async {
+            let mut params = vec![
+                ("date", date.as_str()),
+                ("time", clock.as_str()),
+                ("timeIs", "departing"),
+                ("useRealTimeLiveArrivals", "true"),
+                ("calcOneDirection", "true"),
+                ("alternativeWalking", "false"),
+                ("applyHtmlMarkup", "false"),
+            ];
+            if req.bus_only {
+                params.push(("mode", "bus"));
+            }
+            let data: Value = self
+                .fetch(&format!("Journey/JourneyResults/{from}/to/{to}"), &params)
+                .await?;
+            if data.get("toLocationDisambiguation").is_some()
+                || data.get("fromLocationDisambiguation").is_some()
+            {
+                return Some(JourneyResult {
+                    trip_patterns: vec![],
+                });
+            }
+            let mut result = parse(&data, req.include_geometry)?;
+            if req.bus_only {
+                result.trip_patterns.retain(bus_trip);
+            }
+            Some(result)
+        };
+        // GPS origins and the walk from them must never enter the shared cache.
+        let mut copy = match &req.from {
+            JourneyOrigin::Position(_) => query.await,
+            JourneyOrigin::Stop(_) => {
+                let key = (
+                    from.clone(),
+                    to.clone(),
+                    format!("{date}{clock}"),
+                    req.include_geometry,
+                    req.bus_only,
+                );
+                self.journeys.get(key, query).await.map(|r| (*r).clone())
+            }
+        }
+        .ok_or(StatusCode::BAD_GATEWAY)?;
         copy.trip_patterns
             .truncate(req.num_results.unwrap_or(5).clamp(1, 8) as usize);
         Ok(copy)

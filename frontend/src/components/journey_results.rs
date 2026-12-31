@@ -128,14 +128,25 @@ fn TripPatternCard(
             }else{view!{<span>{label}</span>}.into_any()};
             view!{ { (i>0).then_some(" → ") } {link} }
         }).collect_view();
+    let approach = pattern
+        .legs
+        .first()
+        .filter(|l| l.mode == TransportMode::Foot)
+        .and_then(|walk| timestamp(&walk.expected_start).zip(timestamp(&walk.expected_end)))
+        .map(|(start, end)| duration(((end - start) / 1000).max(60)));
     let boarding = pattern
         .legs
         .iter()
         .find(|l| l.mode != TransportMode::Foot)
-        .filter(|l| is_london && l.mode == TransportMode::Bus)
+        .filter(|l| (is_london && l.mode == TransportMode::Bus) || approach.is_some())
         .and_then(|leg| {
             let page = Page::Stop(leg.from_id.clone()?);
             let at = leg.from_name.clone();
+            let departure = format!(
+                "{} kl. {}",
+                line_label(leg),
+                format_time(&leg.expected_start)
+            );
             let alight = leg.to_name.split(" · ").next()?.to_owned();
             let walk = pattern
                 .legs
@@ -151,7 +162,9 @@ fn TripPatternCard(
                 .unwrap_or_default();
             Some(view! {
                 <div class="bus-boarding">
+                    {approach.as_ref().map(|time|format!("Gå {time} til "))}
                     <button class="stop-link" on:click=move |_|nav.open(page.clone())>{at}</button>
+                    {approach.map(|_|view!{<br/><strong>{departure}</strong>})}
                     <span>{format!(" → {alight}{walk}")}</span>
                 </div>
             })

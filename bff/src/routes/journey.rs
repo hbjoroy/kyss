@@ -8,10 +8,11 @@ use crate::{
 use axum::{
     Extension, Json, Router,
     extract::{Query, State},
-    http::StatusCode,
+    http::{StatusCode, header::CACHE_CONTROL},
+    response::IntoResponse,
     routing::{get, post},
 };
-use kyss_shared::{BoardCall, JourneyRequest, JourneyResult};
+use kyss_shared::{BoardCall, JourneyOrigin, JourneyRequest, JourneyResult, TransportMode};
 use std::sync::Arc;
 
 async fn plan_journey(
@@ -19,14 +20,51 @@ async fn plan_journey(
     Extension(london): Extension<Arc<crate::london::London>>,
     Extension(roads): Extension<Roads>,
     Json(mut req): Json<JourneyRequest>,
-) -> Result<Json<JourneyResult>, StatusCode> {
-    let local = kyss_shared::london::endpoint;
-    match (local(&req.from), local(&req.to)) {
-        (true, true) => return london.plan(req).await.map(Json),
-        (false, false) => (),
-        _ => return Err(StatusCode::BAD_REQUEST),
+) -> Result<impl IntoResponse, StatusCode> {
+    let is_london = validate_origin(&req)?;
+    let here = matches!(req.from, JourneyOrigin::Position(_));
+    let mut result = if is_london {
+        london.plan(req).await?
+    } else {
+        req.include_traffic &= stop_id(&req.to)
+            && match &req.from {
+                JourneyOrigin::Position(_) => true,
+                JourneyOrigin::Stop(id) => stop_id(id),
+            };
+        norway(&entur, &roads, req).await?
+    };
+    if here {
+        for trip in &mut result.trip_patterns {
+            if let Some(first) = trip
+                .legs
+                .first_mut()
+                .filter(|l| l.mode == TransportMode::Foot)
+            {
+                // A reverse-geocoded address is neither a stop link nor needed for display.
+                first.from_id = None;
+                first.from_name = "Her eg er".into();
+            }
+        }
     }
-    req.include_traffic &= stop_id(&req.from) && stop_id(&req.to);
+    Ok(([(CACHE_CONTROL, "private, no-store")], Json(result)))
+}
+
+fn validate_origin(req: &JourneyRequest) -> Result<bool, StatusCode> {
+    let london = kyss_shared::london::endpoint(&req.to);
+    match &req.from {
+        JourneyOrigin::Stop(id) if kyss_shared::london::endpoint(id) == london => Ok(london),
+        JourneyOrigin::Position(p) if p.in_area(london) && (london || stop_id(&req.to)) => {
+            Ok(london)
+        }
+        _ => Err(StatusCode::BAD_REQUEST),
+    }
+}
+
+async fn norway(
+    entur: &EnturClient,
+    roads: &Roads,
+    req: JourneyRequest,
+) -> Result<JourneyResult, StatusCode> {
     let (traffic, map) = (req.include_traffic, req.include_geometry);
     let mut result = entur
         .plan_journey(req)
@@ -43,7 +81,7 @@ async fn plan_journey(
             }
         }
     }
-    Ok(Json(result))
+    Ok(result)
 }
 
 #[derive(serde::Deserialize)]
@@ -77,4 +115,29 @@ pub fn router() -> Router<EnturClient> {
             "/board",
             get(board).layer(Extension(Arc::new(Boards::new(20, 32, 4)))),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_position_can_only_go_to_the_selected_provider() {
+        let from = json!({"latitude":51.48002, "longitude":-0.19470});
+        let here = json!({"latitude":60.3928, "longitude":5.325});
+        let uk = "TFL:Stop:490G00013556:1013556";
+        let no = "NSR:StopPlace:1234";
+        let check = |from: Value, to: &str| {
+            validate_origin(&serde_json::from_value(json!({"from":from,"to":to})).unwrap())
+        };
+        assert_eq!(check(from.clone(), uk), Ok(true));
+        assert_eq!(check(here.clone(), no), Ok(false));
+        assert!(check(from, no).is_err());
+        assert!(check(here, uk).is_err());
+        assert!(check(json!({"latitude":-0.1947, "longitude":51.48}), uk).is_err());
+        assert!(check(json!(no), uk).is_err());
+        assert_eq!(check(json!("NSR:StopPlace:1000"), no), Ok(false));
+        assert_eq!(check(json!("TFL:Address:SW1A 1AA"), uk), Ok(true));
+    }
 }
