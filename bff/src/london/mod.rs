@@ -5,9 +5,15 @@ mod arrivals;
 mod estimate;
 mod journey;
 mod line;
+mod walk;
 
 use crate::traffic::{Cache, read_bounded};
-use axum::{Extension, Json, Router, extract::Query, http::StatusCode, routing::get};
+use axum::{
+    Extension, Json, Router,
+    extract::Query,
+    http::StatusCode,
+    routing::{get, post},
+};
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Europe::London as UK;
 use kyss_shared::{
@@ -199,6 +205,11 @@ fn search_results(data: Matches, query: &str) -> Vec<Stop> {
     hits
 }
 
+// Short distances in Greater London. Coordinates are [longitude, latitude].
+fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((b[0] - a[0]) * 69_300.).hypot((b[1] - a[1]) * 111_200.)
+}
+
 fn numeric(s: &str) -> bool {
     (1..=12).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit())
 }
@@ -272,6 +283,7 @@ async fn line(
 }
 pub fn router() -> Router<crate::entur::EnturClient> {
     Router::new()
+        .route("/london/walk", post(walk::route))
         .route("/london/stop", get(board))
         .route("/london/line", get(line))
         .route("/london/vehicle", get(vehicle))

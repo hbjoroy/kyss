@@ -1,14 +1,9 @@
 //! Infer one likely bus interval from live predictions, never from a timetable.
 //! Keep it separate from reported positions, including in the wire format.
-use super::journey::encode;
+use super::{journey::encode, metres};
 use crate::traffic::geometry::{Point, decode};
 use chrono::DateTime;
 use kyss_shared::london::{Arrival, Estimate, LondonLine, Route, Section};
-
-fn metres(a: Point, b: Point) -> f64 {
-    // Short distances in Greater London.
-    ((b[0] - a[0]) * 69_300.).hypot((b[1] - a[1]) * 111_200.)
-}
 
 fn eta(a: &Arrival) -> Option<i64> {
     Some(

@@ -1,5 +1,7 @@
 use crate::app::Clock;
-use crate::components::route_map::{MapState, map_data, map_enabled, services, stop_ids};
+use crate::components::route_map::{
+    MapState, boarding_stop, map_data, map_enabled, services, stop_ids,
+};
 use crate::components::trip_detail_view::FullTripViewSignal;
 use crate::components::{
     icon::Icon,
@@ -25,7 +27,17 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
         selected: RwSignal::new(None),
     };
     provide_context(map);
+    // Keep the usual sheet preference when returning from the walking map.
     let folded = RwSignal::new(false);
+    let walking = RwSignal::new(false);
+    let walking_folded = RwSignal::new(true);
+    let sheet = move || {
+        if walking.get() {
+            walking_folded
+        } else {
+            folded
+        }
+    };
     let legs_signal = RwSignal::new(pattern.legs);
 
     let sj_ids: Vec<_> = legs_signal.with_untracked(|legs| {
@@ -62,12 +74,12 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
 
     view! {
         <div class="route-detail">
-            <div class="route-sheet" class:folded=move || folded.get()>
+            <div class="route-sheet" class:folded=move || sheet().get()>
                 {fullscreen.then(|| view!{
-                    <button class="sheet-toggle" aria-expanded=move || (!folded.get()).to_string()
-                        on:click=move |_| folded.update(|v| *v = !*v)>
+                    <button class="sheet-toggle" aria-expanded=move || (!sheet().get()).to_string()
+                        on:click=move |_| sheet().update(|v| *v = !*v)>
                         <crate::components::icon::Icon name="chevron" />
-                        {move || if folded.get() { "Vis reiseplan" } else { "Skjul reiseplan" }}
+                        {move || if sheet().get() { "Vis reiseplan" } else { "Skjul reiseplan" }}
                     </button>
                 })}
                 <div class="route-legs">
@@ -78,18 +90,25 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
             </div>
             {move || {
                 if paused() {
+                    walking.set(false);
                     map.ready.set(false);
                     map.selected.set(None);
                     return None;
                 }
                 geometry.as_ref().map(|data| view! {
                     <kyss-route-map data-route=data.clone() data-stop-ids=legs_signal.with_untracked(|legs|stop_ids(legs))
+                        data-boarding=legs_signal.with_untracked(|legs| if run {None} else {boarding_stop(legs)})
                         data-services=move || legs_signal.with(|legs| services(legs)) role="region" aria-label="Rutekart"
                         on:change=move |ev| {
                             let target = event_target::<web_sys::Element>(&ev);
                             if nav.map_target(&target) { return; }
                             let ready = target.has_attribute("data-ready");
                             if map.ready.get_untracked() != ready { map.ready.set(ready); }
+                            let locating = ready && target.has_attribute("data-locating");
+                            if locating != walking.get_untracked() {
+                                walking_folded.set(true);
+                                walking.set(locating);
+                            }
                             map.selected.set(target.get_attribute("data-selected"));
                         }>
                     </kyss-route-map>

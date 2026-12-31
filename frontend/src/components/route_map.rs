@@ -55,6 +55,35 @@ pub fn services(legs: &[Leg]) -> String {
     serde_json::Value::Array(trips).to_string()
 }
 
+/// Keep the actual departure point separate from both the search origin
+/// and the route polyline, which often follows the centre of the road.
+pub fn boarding_stop(legs: &[Leg]) -> Option<String> {
+    let leg = legs.iter().find(|leg| leg.mode != TransportMode::Foot)?;
+    if leg.cancelled || leg.mode == TransportMode::Unknown {
+        return None;
+    }
+    let id = leg.from_id.as_deref()?;
+    let london = id.starts_with(kyss_shared::london::STOP);
+    let bay = id.starts_with("TFL:Stop:4900") && leg.mode == TransportMode::Bus;
+    // The sign comes from TfL stopLetter, never from the NaPTAN suffix.
+    let letter = leg
+        .from_name
+        .rsplit_once(" · ")
+        .map(|(_, s)| s)
+        .filter(|s| {
+            bay && (1..=3).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric())
+        });
+    Some(
+        serde_json::json!({
+            "point": [leg.from_lon,leg.from_lat], "name": leg.from_name, "letter": letter,
+            "london": london && (leg.mode != TransportMode::Bus || bay),
+            "code": leg.line.as_ref().map(|line| &line.public_code),
+            "towards": leg.destination,
+        })
+        .to_string(),
+    )
+}
+
 /// Parallel to the rendered points, including places with no public stop ID.
 /// The map can report a local index without attaching identifiers to GeoJSON.
 pub fn stop_ids(legs: &[Leg]) -> String {
@@ -103,6 +132,29 @@ mod tests {
             "intermediate_stops":[{"name":"B", "position":[5.34,60.35]}]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn find_boarding_after_walk_without_guessing_a_letter_from_id() {
+        let mut walk = leg();
+        walk.mode = TransportMode::Foot;
+        let mut bus = leg();
+        bus.mode = TransportMode::Bus;
+        bus.from_id = Some("TFL:Stop:490001034ZG".into());
+        bus.from_name = "Victoria · CA".into();
+        bus.from_lon = -0.14;
+        bus.from_lat = 51.49;
+        let target: Value =
+            serde_json::from_str(&boarding_stop(&[walk.clone(), bus.clone()]).unwrap()).unwrap();
+        assert_eq!(target["point"], json!([-0.14, 51.49]));
+        assert_eq!(target["letter"], "CA");
+        assert_eq!(target["london"], true);
+        bus.from_name = "Victoria".into();
+        let target: Value = serde_json::from_str(&boarding_stop(&[bus.clone()]).unwrap()).unwrap();
+        assert!(target["letter"].is_null());
+        bus.cancelled = true;
+        assert!(boarding_stop(&[bus]).is_none());
+        assert!(boarding_stop(&[walk]).is_none());
     }
 
     #[test]

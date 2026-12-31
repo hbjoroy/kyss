@@ -1,3 +1,5 @@
+import {installLocation} from './location.js';
+
 // Loaded only by an expanded, visible journey. Never send a trip to a map API:
 // the tile providers only receive the map tile coordinates.
 let library;
@@ -72,6 +74,7 @@ function routeStyle(data) {
     });
     return {
         version: 8,
+        glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
         sources: {
             base: {type: 'vector', url: 'https://tiles.openfreemap.org/planet'},
             dem: terrain,
@@ -94,12 +97,26 @@ function routeStyle(data) {
                 'line-color': '#ffffff', 'line-opacity': .87,
                 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .55, 14, 1.6, 17, 5]
             }),
+            {...base('street-width', 'line', 'transportation', {
+                'line-color': '#fff',
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.5, 19, 46]
+            }), minzoom: 14, layout: {visibility:'none', 'line-join':'round'},
+                filter: ['in','class','primary','secondary','tertiary','minor','residential','trunk']},
+            {...base('footprints', 'fill', 'building', {'fill-color':'#d9dfe5'}),
+                minzoom: 14, layout: {visibility:'none'}},
             {...base('buildings', 'fill-extrusion', 'building', {
                 'fill-extrusion-color': '#d4d9de',
                 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
                 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5],
                 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13.7, 0, 14.6, .85]
             }), minzoom: 13, filter: ['!=', ['get', 'hide_3d'], true]},
+            {id: 'street-names', type: 'symbol', source: 'base', 'source-layer': 'transportation_name',
+                minzoom: 14, layout: {
+                    visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 220,
+                    'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
+                    'text-size': ['interpolate', ['linear'], ['zoom'], 14, 11, 18, 15],
+                    'text-offset': [0, .72]
+                }, paint: {'text-color': '#32445e', 'text-halo-color': '#ffffff', 'text-halo-width': 2}},
             {...line('approach-halo', {'line-color':'#fff', 'line-width': 6}), source: 'approach'},
             {...line('approach-path', {'line-color':'#00816e', 'line-width': 3.5}), source: 'approach'},
             line('halo', {'line-color': '#ffffff', 'line-width': 6, 'line-opacity': .93}),
@@ -156,7 +173,9 @@ export async function drawRoute(host, legs, signal) {
             <output aria-label="Kartvisning">2D</output>
             <button type="button" aria-label="Zoom ut">−</button>
         </div>
-        <button type="button" class="route-overview" hidden>Heile ruta</button>
+        <div class="map-actions">
+            <button type="button" class="route-overview" hidden>Heile ruta</button>
+        </div>
         <details class="map-credits">
             <summary aria-label="Kartkjelder" title="Kartkjelder">i</summary>
             <div>
@@ -185,7 +204,7 @@ export async function drawRoute(host, legs, signal) {
     const map = new lib.Map({
         container, style: routeStyle(data), ...camera(lib, data, container, padding()),
         interactive: true, cooperativeGestures: !full, touchPitch: false, dragRotate: false,
-        maxZoom: 18, maxPitch: 54, attributionControl: false, renderWorldCopies: false,
+        maxZoom: 19, maxPitch: 54, attributionControl: false, renderWorldCopies: false,
         locale: {
             'Map.Title': 'Rutekart',
             'CooperativeGesturesHandler.MobileHelpText': 'Bruk to fingrar for å flytte kartet',
@@ -198,6 +217,7 @@ export async function drawRoute(host, legs, signal) {
     map.keyboard.disableRotation();
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
     let in3d = false;
+    let traveller;
     function perspective(next, animate) {
         if (next !== in3d) {
             in3d = next;
@@ -211,7 +231,7 @@ export async function drawRoute(host, legs, signal) {
     }
     // Apply once the gesture settles, so pitch changes never interrupt a pinch.
     map.on('zoomend', () => {
-        if (!signal.aborted && !overview.hidden) perspective(tilted(map.getZoom(), in3d), true);
+        if (!signal.aborted && !overview.hidden && !traveller?.active) perspective(tilted(map.getZoom(), in3d), true);
     });
     let positions = [];
     let following = null;
@@ -257,6 +277,7 @@ export async function drawRoute(host, legs, signal) {
     host.parentElement.addEventListener('click', event => {
         const stop = event.target.closest('button[data-point]');
         if (!stop) return;
+        traveller?.stop();
         if (host.dataset.selected === stop.dataset.point) {
             overview.click();
             return;
@@ -276,6 +297,7 @@ export async function drawRoute(host, legs, signal) {
         });
     }, {signal});
     overview.addEventListener('click', () => {
+        traveller?.stop();
         follow(null);
         overview.hidden = true;
         delete host.dataset.selected;
@@ -286,6 +308,7 @@ export async function drawRoute(host, legs, signal) {
     const resize = new ResizeObserver(() => {
         map.resize();
         if (overview.hidden) fitRoute();
+        else if (traveller?.active) { padding(); traveller.resize(); }
         else map.setPadding(padding());
     });
     resize.observe(container);
@@ -300,6 +323,19 @@ export async function drawRoute(host, legs, signal) {
         signal.addEventListener('abort', () => reject(signal.reason), {once: true});
     });
 
+    traveller = installLocation({
+        host, map, lib, signal, decodePath,
+        enter() {
+            manual();
+            perspective(false, false);
+            host.dispatchEvent(new Event('change', {bubbles:true}));
+        },
+        leave() {
+            host.dispatchEvent(new Event('change', {bubbles:true}));
+            map.setPadding(padding());
+        },
+        reset() { overview.click(); }
+    });
     const ids = JSON.parse(host.dataset.stopIds || '[]');
     if (ids.some(Boolean)) {
         map.on('mouseenter', 'stops', () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -317,6 +353,7 @@ export async function drawRoute(host, legs, signal) {
         const hadPositions = positions.length > 0;
         positions = next;
         if (requested) {
+            traveller.stop();
             if (following === requested) return overview.click();
             follow(requested);
             focus.remove();

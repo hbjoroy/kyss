@@ -1,6 +1,7 @@
 // Only this local adapter is part of the initial app. The renderer and its
 // network requests are deferred until the expanded route is in view.
-const screenSize = matchMedia('(min-width: 380px) and (min-height: 430px)');
+const screenSize = matchMedia('(min-width: 320px) and (min-height: 430px)');
+const inline = matchMedia('(min-width: 380px)');
 const link = navigator.connection;
 
 export function mapAvailable() {
@@ -25,7 +26,7 @@ class RouteMap extends HTMLElement {
         });
         observer.observe(this.parentElement);
         events.signal.addEventListener('abort', () => observer.disconnect());
-        for (const [target, event] of [[screenSize, 'change'], [link, 'change'],
+        for (const [target, event] of [[screenSize, 'change'], [inline, 'change'], [link, 'change'],
                 [window, 'online'], [window, 'offline'], [document, 'visibilitychange']]) {
             target?.addEventListener(event, () => this.sync(), {signal: events.signal});
         }
@@ -43,7 +44,9 @@ class RouteMap extends HTMLElement {
     }
 
     sync() {
-        if (!this.isConnected || !mapAvailable()) {
+        // On narrow phones keep the small preview text-only. The traveller
+        // can still open the full-screen map explicitly.
+        if (!this.isConnected || !mapAvailable() || (!inline.matches && !this.closest('.trip-detail-content'))) {
             this.stop();
         } else if (!mapEnabled() && !this.optedIn) {
             if (this.hasAttribute('data-optional')) return;
@@ -60,6 +63,7 @@ class RouteMap extends HTMLElement {
                 this.append(button);
             }
         } else if (!this.visible || document.hidden) {
+            this.dispatchEvent(new Event('maphide'));
             if (!this.hasAttribute('data-ready')) this.stop();
         } else if (!this.job && !this.failed) {
             this.removeAttribute('data-optional');
@@ -97,6 +101,7 @@ class RouteMap extends HTMLElement {
         this.job?.abort();
         this.job = null;
         this.removeAttribute('data-active');
+        this.removeAttribute('data-locating');
         this.removeAttribute('data-optional');
         delete this.dataset.selected;
         this.replaceChildren();

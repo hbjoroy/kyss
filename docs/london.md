@@ -47,8 +47,31 @@ ein bestemt buss i sanntidslista. Ingen nye køyretøy blir kopla til ein
 tur medan brukaren følgjer han. Prognosen går ut seinast etter 90 sekund,
 ved utløp frå TfL eller ti sekund etter venta framkomst ved neste stopp.
 
-På tregt nett kan brukaren be om kartet eksplisitt. Datainnsparing,
-2G og dei minste skjermane held fram med å hoppe over kartet.
+## Finn fram til haldeplassen
+
+«Vis meg» ber om posisjon medan kartet er synleg. Den blå prikken følgjer
+telefonen. Sirkelen viser uvisse i meter, og pila viser rørsleretninga når
+telefonen melder fart og kurs. Kartet har nord opp. Trykk på presisjonen
+for å sentrere igjen. Kryss, lukking eller skjult kart stoppar målinga.
+
+Det raude merket viser det første påstigingspunktet i reisa. For London-bussar
+bruker Kyss koordinatane til avgangsstoppet og viser bokstaven frå skiltet når
+TfL oppgir han. GPS kan vise feil side av gata. Sjekk skiltet og retninga.
+
+«Vis meg» deler ingen GPS-koordinatar med Kyss eller TfL. Kartleverandørane
+får som før vite kva kartfliser som blir lasta. «Gangrute» ber om eige samtykke
+før kvart oppslag. Etter stadfesting sender nettlesaren to koordinatpar til
+`POST /api/london/walk` i meldingskroppen. Kyss rundar av til fem desimalar
+og spør [TfL Journey Planner](https://api.tfl.gov.uk/swagger/docs/v1) om
+ei gangrute utan å lagre eller mellomlagre posisjonen. Lilla strek, lengd og
+tid gjeld ruta frå denne målinga. Ein ny start krev eit nytt oppslag.
+Tilbodet gjeld innanfor 3 km med oppgitt uvisse på høgst 75 m.
+Dersom gangruta manglar eller endar langt frå stoppet, viser Kyss berre
+markørane.
+
+På tregt nett kan brukaren be om London-kartet eksplisitt. På telefonar med
+320–379 pikslar i breidda er det berre kart i «Vis heile reisa». Med
+datainnsparing eller 2G hoppar Kyss framleis over kartet.
 
 ## Drift
 

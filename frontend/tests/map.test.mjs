@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {candidate, serves, pointAt} from '../public/forecast.js';
+import {metres, radiusPixels, watchTraveller} from '../public/location.js';
 import {tilted, closestStop} from '../public/route-layer.js';
 
 test('a pinch near street level keeps the last perspective until the opposite threshold', () => {
@@ -44,4 +45,61 @@ test('only one close, identified departure at this bay and on this line qualifie
     assert.ok(serves(ride,'run1',[a,b]));
     assert.ok(!serves(ride,'run1',[b,a]));
     assert.ok(!serves(ride,'run1',[a,{...b,vehicle:'run2'}]));
+});
+
+test('the uncertainty circle scales in metres and with zoom at the two Fulham bays', () => {
+    const bay = {point:[-.19812, 51.48023], accuracy:6};
+    const other = [-.19844, 51.48022];
+    assert.ok(Math.abs(metres(bay.point,other)-22.2) < .3);
+    assert.ok(Math.abs(radiusPixels(bay,18)-32.3) < .5);
+    assert.equal(radiusPixels(bay,16)*2, radiusPixels(bay,17));
+});
+
+test('live fixes use longitude first, ignore stationary headings and end with the map', () => {
+    const {signal,abort} = controller();
+    let send;
+    const seen = [], cleared = [];
+    const geo = {
+        watchPosition(fn, fail, options) {
+            send = fn;
+            assert.equal(options.enableHighAccuracy,true);
+            return 0;
+        },
+        clearWatch(id) {cleared.push(id);}
+    };
+    watchTraveller(geo, signal, fix=>seen.push(fix), assert.fail);
+    const coords = {longitude:-.19844, latitude:51.48022, accuracy:7, speed:0, heading:190};
+    send({coords,timestamp:Date.now()});
+    assert.deepEqual(seen[0], {point:[-.19844,51.48022],accuracy:7,heading:null});
+    send({coords:{...coords,speed:1.2},timestamp:Date.now()});
+    assert.equal(seen[1].heading,190);
+    abort();
+    send({coords,timestamp:Date.now()});
+    assert.equal(seen.length,2);
+    assert.deepEqual(cleared,[0]);
+});
+
+function controller() {
+    const session = new AbortController();
+    return {signal:session.signal, abort:()=>session.abort()};
+}
+
+test('denials, stale readings and missing location services never create a pin', () => {
+    for (const issue of ['denied','stale','unavailable']) {
+        const {signal,abort}=controller();
+        let error,trigger,cleared=0;
+        const geo=issue==='unavailable' ? undefined : {
+            watchPosition(update,fail) {
+                trigger = issue==='stale' ? () => update({
+                    coords:{longitude:0,latitude:0,accuracy:6},timestamp:Date.now()-90000
+                }) : () => fail({code:1});
+                return 12;
+            },
+            clearWatch() {cleared++;}
+        };
+        watchTraveller(geo,signal,assert.fail,message=>{error=message; abort();});
+        trigger?.();
+        assert.match(error,issue==='denied' ? /tilgang/ : /Prøv/);
+        assert.equal(cleared,geo ? 1 : 0);
+    }
 });
