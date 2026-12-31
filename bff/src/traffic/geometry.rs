@@ -1,6 +1,31 @@
 //! Local metre approximation for short distances to a bus shape, never used for routing.
 pub type Point = [f64; 2];
 
+/// Shared five-decimal polyline format, accepting GeoJSON [longitude, latitude].
+pub(crate) fn encode(points: impl Iterator<Item = [f64; 2]>) -> Option<String> {
+    let mut previous = [0i32; 2];
+    let mut out = String::new();
+    let mut count = 0;
+    for [lon, lat] in points {
+        if lon.abs() > 180. || lat.abs() > 85. || count >= 12000 {
+            return None;
+        }
+        for (v, prev) in [lat, lon].iter().zip(&mut previous) {
+            let scaled = (v * 100000.).round() as i32;
+            let delta = scaled - *prev;
+            *prev = scaled;
+            let mut u = ((delta << 1) ^ (delta >> 31)) as u32;
+            while u >= 32 {
+                out.push(((u & 31) as u8 + 95) as char);
+                u >>= 5
+            }
+            out.push((u as u8 + 63) as char);
+        }
+        count += 1;
+    }
+    (count >= 2).then_some(out)
+}
+
 pub fn decode(encoded: &str) -> Option<Vec<Point>> {
     fn delta(bytes: &mut std::str::Bytes<'_>) -> Option<i32> {
         let mut value = 0_i32;

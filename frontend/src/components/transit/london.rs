@@ -1,6 +1,9 @@
 use super::{Navigation, Page, fetch, line::stops, load, waiting};
 use crate::{
-    components::{area::Attribution, icon::Icon},
+    components::{
+        area::{AthensCredit, Attribution},
+        icon::Icon,
+    },
     journey::{format_time, timestamp},
 };
 use kyss_shared::london::{Arrival, Board, LondonLine, Route};
@@ -16,7 +19,7 @@ fn short(s: &str) -> &str {
 
 fn visit(r: &Arrival, vehicle: bool) -> impl IntoView + use<> {
     let nav = expect_context::<Navigation>();
-    let line = Page::LondonLine {
+    let line = Page::CityLine {
         id: r.line.clone(),
         from: r.stop.clone(),
         to: String::new(),
@@ -24,7 +27,7 @@ fn visit(r: &Arrival, vehicle: bool) -> impl IntoView + use<> {
     let page = if vehicle {
         Page::Stop(r.stop.clone())
     } else {
-        r.vehicle.clone().map(Page::LondonVehicle).unwrap_or(line)
+        r.vehicle.clone().map(Page::CityVehicle).unwrap_or(line)
     };
     let title = if vehicle {
         short(&r.name)
@@ -36,11 +39,18 @@ fn visit(r: &Arrival, vehicle: bool) -> impl IntoView + use<> {
         s if s.len() <= 3 => format!("Stopp {s}"),
         s => s.to_string(),
     };
-    let meta = [platform.as_str(), if vehicle { "" } else { &r.location }]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let meta = [
+        platform.as_str(),
+        if vehicle && !r.stop.starts_with(kyss_shared::athens::STOP) {
+            ""
+        } else {
+            &r.location
+        },
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
     view! {
         <button class="visit tfl-visit" on:click=move |_|nav.open(page.clone())>
             <strong class="visit-time">{format_time(&r.expected)}</strong>
@@ -58,7 +68,9 @@ fn visit(r: &Arrival, vehicle: bool) -> impl IntoView + use<> {
 pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
     let nav = expect_context::<Navigation>();
     let endpoint = if vehicle { "vehicle" } else { "stop" };
-    let url = format!("/api/london/{endpoint}?id={}", encode(&id));
+    let athens = id.starts_with("ATH:");
+    let city = if athens { "athens" } else { "london" };
+    let url = format!("/api/{city}/{endpoint}?id={}", encode(&id));
     let clock = expect_context::<crate::app::Clock>().0;
     let (data, set) = signal(None::<Option<Board>>);
     let (stale, mark) = signal(false);
@@ -92,20 +104,20 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
         <Show when=move ||stale.get()><p class="bulletin">"Oppdatering forseinka. Viser siste melding."</p></Show>
         {move ||data.with(|v|{
             let Some(Some(b))=v else{return waiting(v.is_some())};
-            let inconsistent = vehicle && b.arrivals.windows(2).any(|w|
+            let inconsistent = !athens && vehicle && b.arrivals.windows(2).any(|w|
                 timestamp(&w[0].expected).zip(timestamp(&w[1].expected)).is_some_and(|(a,b)|a>b));
             let heading=if vehicle{short(&b.name)}else{&b.name};
             let first=b.arrivals.first();
             let chip=first.filter(|_|vehicle).map(|r|{
                 let to=b.arrivals.last().map(|s|s.stop.clone()).unwrap_or_default();
-                let line=Page::LondonLine{id:r.line.clone(),from:r.stop.clone(),to};
+                let line=Page::CityLine{id:r.line.clone(),from:r.stop.clone(),to};
                 let label=format!("Vis linje {}",r.code);
                 view!{<button class="line-chip" aria-label=label on:click=move |_|nav.open(line.clone())>{r.code.clone()}</button>}
             });
-            let location=first.filter(|_|vehicle).map(|r|r.location.clone()).filter(|s|!s.is_empty());
+            let location=first.filter(|_|vehicle && !athens).map(|r|r.location.clone()).filter(|s|!s.is_empty());
             view!{
                 <h1 class="bus-heading">{chip}{heading.to_owned()}</h1>
-                <p class="station-update">{if vehicle{"Neste melde stopp · London-tid"}else{"Venta framkomst · Neste 15 minutt · London-tid"}}</p>
+                <p class="station-update">{if athens{if vehicle{"Stopp på turen · Aten-tid"}else{"Neste passeringar · Aten-tid"}}else if vehicle{"Neste melde stopp · London-tid"}else{"Venta framkomst · Neste 15 minutt · London-tid"}}</p>
                 {inconsistent.then(||view!{<p class="station-update">"Tidene frå TfL sprikjer. Stoppa er viste i linjerekkjefølgje."</p>})}
                 {location.map(|s|view!{<p class="live-location">{s}</p>})}
                 {b.partial.then(||view!{<p class="station-update">"Viser eit utval av plattformene på denne stasjonen."</p>})}
@@ -127,12 +139,12 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
             let b=v.as_ref()?.as_ref()?;
             Some(view!{
                 <div class="visit-list">
-                    {b.arrivals.is_empty().then(||view!{<p class="no-results">"TfL har ingen komande sanntidsmeldingar her no."</p>})}
+                    {b.arrivals.is_empty().then(||view!{<p class="no-results">{if athens{"Ingen avgangar her no."}else{"TfL har ingen komande sanntidsmeldingar her no."}}</p>})}
                     {b.arrivals.iter().map(|r|visit(r,vehicle)).collect_view()}
                 </div>
             })
         })}
-        <Attribution/>
+        {if athens{view!{<AthensCredit/>}.into_any()}else{view!{<Attribution/>}.into_any()}}
     }
 }
 
@@ -147,7 +159,9 @@ fn branch(routes: &[Route], from: &str, to: &str) -> usize {
 
 #[component]
 pub(super) fn RouteView(id: String, from: String, to: String) -> impl IntoView {
-    let data = load::<LondonLine>(format!("/api/london/line?id={}", encode(&id)));
+    let athens = id.starts_with(kyss_shared::athens::LINE);
+    let city = if athens { "athens" } else { "london" };
+    let data = load::<LondonLine>(format!("/api/{city}/line?id={}", encode(&id)));
     move || {
         data.with(|result|{
         let Some(Some(line))=result else{return waiting(result.is_some())};
@@ -157,18 +171,18 @@ pub(super) fn RouteView(id: String, from: String, to: String) -> impl IntoView {
             <option value=i.to_string() selected=i==initial>{r.name.clone()}</option>
         }).collect_view();
         view!{
-            <h1 class="bus-heading"><span class="line-chip">{line.code.clone()}</span>"London"</h1>
+            <h1 class="bus-heading"><span class="line-chip">{line.code.clone()}</span>{if athens{"Aten"}else{"London"}}</h1>
             <label class="variant-label">"Retning og trasé"
                 <select on:change=move |ev| {if let Ok(i)=event_target_value(&ev).parse::<usize>(){variant.set(i)}}>
                     {options}
                 </select>
             </label>
-            <p class="station-update">"Vanleg trasé · Trykk på eit stopp for sanntid"</p>
+            <p class="station-update">{if athens{"Trykk på eit stopp for avgangar"}else{"Vanleg trasé · Trykk på eit stopp for sanntid"}}</p>
             {move ||data.with(|result|{
                 let r=result.as_ref()?.as_ref()?.routes.get(variant.get())?;
                 Some(stops(&r.stops,r.path.as_deref()))
             })}
-            <Attribution/>
+            {if athens{view!{<AthensCredit/>}.into_any()}else{view!{<Attribution/>}.into_any()}}
         }.into_any()
     })
     }

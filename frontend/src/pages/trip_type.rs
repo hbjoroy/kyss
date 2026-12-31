@@ -1,4 +1,7 @@
-use crate::components::area::{Area, AreaPicker, Attribution, BusChoice, FavouritePositionNote};
+use crate::components::area::{
+    Area, AreaAccess, AreaPicker, AthensCredit, AthensGate, Attribution, BusChoice,
+    FavouritePositionNote,
+};
 use crate::components::icon::IconPicker;
 use kyss_shared::{FavouriteOrigin, Stop};
 use leptos::prelude::*;
@@ -12,6 +15,7 @@ use crate::storage::AppDataSignal;
 pub fn TripTypeNewPage() -> impl IntoView {
     let app_data = expect_context::<AppDataSignal>();
     let area = RwSignal::new(Area::start("", None));
+    let access = AreaAccess::new(area);
     let bus_only = RwSignal::new(false);
     let here = RwSignal::new(false);
     let navigate = use_navigate();
@@ -35,7 +39,7 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 from_stop: from,
                 to_stop: to,
                 line_preferences: vec![],
-                bus_only: area.get() == Area::London && bus_only.get(),
+                bus_only: area.get() != Area::Norway && bus_only.get(),
             };
             app_data.data.update(|d| {
                 d.trip_types.push(tt);
@@ -75,14 +79,18 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 <IconPicker icon=icon />
             </div>
             <AreaPicker area=area here=here from=from_stop to=to_stop origin=from_display destination=to_display />
+            <AthensGate access=access/>
+            <div hidden=move ||!access.allowed()>
             <StopSearch area=area bus_only=bus_only here=here opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
             <StopSearch area=area bus_only=bus_only opposite_stop=from_stop label="Til" selection=to_stop display_value=to_display />
-            <Show when=move ||here.get()><FavouritePositionNote london=area.get()==Area::London /></Show>
+            <Show when=move ||here.get()><FavouritePositionNote area=area.get() /></Show>
             <BusChoice area=area bus_only=bus_only />
             <Show when=move ||area.get()==Area::London><Attribution/></Show>
+            <Show when=move ||area.get()==Area::Athens><AthensCredit/></Show>
             <div class="form-actions">
                 <button class="btn btn-primary" disabled=invalid on:click=save>"Lagre"</button>
                 <a href="/" class="btn btn-secondary">"Avbryt"</a>
+            </div>
             </div>
         </div>
     }

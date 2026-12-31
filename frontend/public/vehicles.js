@@ -19,6 +19,7 @@ export function freshPositions(trips, reports, now) {
         if (!trip || report.valid_until_ms <= now || now >= trip.end) return [];
         return [{
             ...trip, point: [report.longitude, report.latitude],
+            ...(trip.athens ? {estimated: report.estimated === true, liveId: report.live_id} : {}),
             updated: report.updated_ms, expires: Math.min(report.valid_until_ms, trip.end)
         }];
     });
@@ -52,7 +53,7 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
             for (const p of points) {
                 if (!markers.has(p.id)) {
                     const node = document.createElement('div');
-                    node.className = 'vehicle-marker';
+                    node.className = p.estimated ? 'vehicle-marker estimated-rail' : 'vehicle-marker';
                     node.textContent = p.code || (p.mode === 'Buss' ? 'B' : 'T');
                     node.setAttribute('aria-hidden', 'true');
                     const pin = new lib.Marker({element: node, opacityWhenCovered: 1}).setLngLat(p.point).addTo(map);
@@ -63,14 +64,16 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
                     button.onclick = () => locate(current, p.id);
                     node.onclick = event => {
                         event.stopPropagation();
-                        if (!onRun && p.mode === 'Buss') {
+                        if (p.athens) {
+                            host.visit('#athens/tur/' + encodeURIComponent(p.liveId || p.id));
+                        } else if (!onRun && p.mode === 'Buss') {
                             host.visit('#buss/' + p.date + '/' + encodeURIComponent(p.id) + '/');
                         } else {
                             button.click();
                         }
                     };
                     const mode = document.createElement('span');
-                    mode.textContent = p.mode + ' ';
+                    mode.textContent = p.estimated ? 'Estimert ' : p.mode + ' ';
                     const label = document.createElement('span');
                     button.append(mode, label);
                     controls.append(button);
@@ -86,6 +89,10 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
                 label.textContent = (p.code || '–') + ' · ' + seconds + ' s';
                 button.title = 'Følg ' + p.mode.toLowerCase() + ' ' + p.code +
                     ' · posisjon for ' + seconds + ' sekund sidan';
+                if (p.estimated) {
+                    label.textContent = p.code;
+                    button.title = 'Estimert posisjon for ' + p.code + ' frå rutetabellen';
+                }
                 button.setAttribute('aria-label', button.title);
                 pin.getElement().title = !onRun && p.mode === 'Buss'
                     ? 'Sjå heile turen til buss ' + p.code : button.title;
@@ -101,10 +108,11 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
         request = new AbortController();
         const deadline = setTimeout(() => request.abort(), 6500);
         try {
-            const result = await fetch('/api/vehicles', {
+            const athens = [...trips.values()].every(t => t.athens);
+            const result = await fetch(athens ? '/api/athens/vehicles' : '/api/vehicles', {
                 method: 'POST', signal: request.signal, cache: 'no-store',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify([...trips.values()].map(({id, date}) => ({id, date})))
+                body: JSON.stringify([...trips.values()].map(({id, date, line}) => athens ? {id, line} : {id, date}))
             });
             if (!result.ok) throw new Error('No position response');
             const response = await result.json();
@@ -135,7 +143,7 @@ export function trackVehicles(host, map, lib, signal, locate, showApproach) {
             status = '';
             reports = [];
         } else if (host.visible && !document.hidden && !request && now >= nextCheck) {
-            nextCheck = now + refresh;
+            nextCheck = now + ([...trips.values()].some(t => t.athens) ? 15000 : refresh);
             poll(trips);
         }
         if (!document.hidden) render(freshPositions(trips, reports, now));

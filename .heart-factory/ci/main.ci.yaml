@@ -1,0 +1,10 @@
+format: 2
+jobs:
+  verify:
+    platform: linux-arm64
+    steps:
+    - test-release
+    timeout_seconds: 720
+    tool: cargo
+project: kyss
+version: 0.2.0

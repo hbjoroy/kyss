@@ -1,3 +1,4 @@
+use crate::components::area::Area;
 use chrono::{DateTime, FixedOffset};
 use gloo_timers::callback::Timeout;
 use kyss_shared::{
@@ -19,17 +20,22 @@ struct Fix {
     accuracy: u32,
 }
 
-pub async fn current_origin(london: bool) -> Result<(JourneyOrigin, u32), String> {
+pub async fn current_origin(area: Area) -> Result<(JourneyOrigin, u32), String> {
     let value = read_origin().await.map_err(|e| {
         e.as_string()
             .unwrap_or_else(|| "Fann ikkje posisjonen din. Vel eit stopp.".into())
     })?;
     let Fix { position, accuracy } = serde_wasm_bindgen::from_value(value)
         .map_err(|_| "Fann ikkje posisjonen din. Prøv igjen.")?;
-    if !position.in_area(london) {
+    let valid = if area == Area::Athens {
+        kyss_shared::athens::in_area(position)
+    } else {
+        position.in_area(area == Area::London)
+    };
+    if !valid {
         return Err(format!(
             "Posisjonen er utanfor {}. Endre reiseområde eller vel eit stopp.",
-            if london { "London-området" } else { "Noreg" }
+            area.label()
         ));
     }
     Ok((JourneyOrigin::Position(position), accuracy))
@@ -49,11 +55,11 @@ pub async fn fetch_journey(
     bus_only: bool,
     scope: JourneyScope,
 ) -> Result<JourneyResult, String> {
-    let london = kyss_shared::london::endpoint(to);
+    let area = Area::of(to);
     let address = |id: &str| id.starts_with(kyss_shared::london::ADDRESS);
     let has_address = address(to) || matches!(&from,JourneyOrigin::Stop(id) if address(id));
     if let JourneyOrigin::Stop(id) = &from
-        && kyss_shared::london::endpoint(id) != london
+        && Area::of(id) != area
     {
         return Err("Vel to stopp i same reiseområde.".into());
     }
@@ -61,7 +67,7 @@ pub async fn fetch_journey(
         JourneyScope::Favourite => (3, false),
         JourneyScope::Search => (
             5,
-            if london {
+            if area != Area::Norway {
                 crate::components::route_map::map_available()
             } else {
                 crate::components::route_map::map_enabled()
@@ -84,8 +90,15 @@ pub async fn fetch_journey(
     opts.set_method("POST");
     opts.set_body(&body.into());
     opts.set_signal(Some(&controller.signal()));
-    let request = web_sys::Request::new_with_str_and_init("/api/journey", &opts)
-        .map_err(|_| "Ugyldig søk")?;
+    let request = web_sys::Request::new_with_str_and_init(
+        if area == Area::Athens {
+            "/api/athens/journey"
+        } else {
+            "/api/journey"
+        },
+        &opts,
+    )
+    .map_err(|_| "Ugyldig søk")?;
     request
         .headers()
         .set("Content-Type", "application/json")
@@ -96,6 +109,9 @@ pub async fn fetch_journey(
         .map_err(|_| "Ingen kontakt med reiseplanleggjaren. Prøv igjen.")?
         .dyn_into::<web_sys::Response>()
         .map_err(|_| "Ugyldig svar")?;
+    if area == Area::Athens && matches!(response.status(), 401 | 403) {
+        return Err("Tilgangen til Aten er utløpt. Gå til framsida og logg inn på nytt.".into());
+    }
     if !response.ok() {
         return Err("Klarte ikkje hente avgangar. Prøv igjen.".into());
     }

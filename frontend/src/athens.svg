@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 268 108" fill="none">
+  <defs>
+    <g id="athens-column" fill="#fff3ca">
+      <path d="M0 0h7v2H6l.4 21H.6L1 2H0z"/>
+      <path d="M4 2h2l.4 21H4z" fill="#df9867"/>
+    </g>
+    <g id="athens-house">
+      <path fill="#ffdbb2" d="M0 0h17v13H0z"/><path fill="#dc8664" d="M0-2h17v3H0z"/>
+      <path fill="#244d9b" d="M3 4h3v4H3zm7 0h3v4h-3z"/>
+    </g>
+  </defs>
+  <circle cx="64" cy="56" r="23" fill="#ffda7b"/>
+  <path fill="#4474cb" d="m4 99 39-32 25 11 31-24 48 16 25-9 50 5 46-32v74H0z"/>
+  <path fill="#385aa4" d="m26 96 50-13 16-16 33-7 50-2 21 10 20-2 12 9 40-13v46H0z"/>
+  <path fill="#243f84" d="m53 99 34-23 25-5 11-10 75-3 20 14 26 11 24-2v27H17z"/>
+  <g transform="translate(119 12)">
+    <path fill="#f1a977" d="M0 18 39 3l43 15v6H0z"/>
+    <path fill="#ffedbb" d="M-4 17 38 1l48 16v3L38 6-4 20zM0 20h82v4H0z"/>
+    <path fill="#874b50" d="M2 24h78v19H2z"/>
+    <g transform="translate(0 24)">
+      <use href="#athens-column"/><use href="#athens-column" x="10"/><use href="#athens-column" x="20"/>
+      <use href="#athens-column" x="30"/><use href="#athens-column" x="40"/><use href="#athens-column" x="50"/>
+      <use href="#athens-column" x="60"/><use href="#athens-column" x="70"/>
+    </g>
+    <path fill="#f5be87" d="M-2 46h83v3H-2zm-4 4h91v3H-6z"/>
+  </g>
+  <path fill="#ffdbad" d="M91 55h20v4H91zm2 6h3v10h-3zm6 0h3v10h-3zm6 0h3v10h-3z"/>
+  <path fill="#12377d" d="M219 90q3-53 7-51 4 7 4 51m6 4q1-36 6-44 4 2 4 44M70 93q4-32 7-31 4 4 4 31"/>
+  <use href="#athens-house" x="39" y="93"/><use href="#athens-house" x="57" y="87"/>
+  <use href="#athens-house" x="79" y="92"/><use href="#athens-house" x="97" y="84"/>
+  <use href="#athens-house" x="117" y="91"/><use href="#athens-house" x="192" y="86"/>
+  <use href="#athens-house" x="210" y="80"/><use href="#athens-house" x="232" y="90"/>
+  <use href="#athens-house" x="248" y="76"/>
+  <path fill="#173a87" d="m0 98 37-5 47 8 54-9 25-12 37 18 68-9v19H0z"/>
+  <path stroke="#fff3ca" stroke-width="2" stroke-linecap="round" d="m75 16 6 3 6-4m-45 9 5 3 6-4"/>
+</svg>

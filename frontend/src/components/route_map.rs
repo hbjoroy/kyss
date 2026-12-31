@@ -23,6 +23,14 @@ pub fn services(legs: &[Leg]) -> String {
         .iter()
         .filter_map(|leg| {
             if leg.cancelled {return None;}
+            if let Some(line)=leg.line.as_ref().filter(|l|l.id.starts_with(kyss_shared::athens::LINE)) {
+                let mode=match leg.mode{TransportMode::Bus=>"Buss",TransportMode::Tram=>"Trikk",TransportMode::Metro=>"Metro",_=>return None};
+                return Some(serde_json::json!({
+                    "id":leg.service_journey_id.as_ref()?,"athens":true,"mode":mode,"code":line.public_code,
+                    "line":line.id,"start":crate::journey::timestamp(&leg.expected_start)?,
+                    "end":crate::journey::timestamp(&leg.expected_end)?,
+                }));
+            }
             let mode = match leg.mode {
                 TransportMode::Bus | TransportMode::Coach => "Buss",
                 TransportMode::Tram => "Bane",

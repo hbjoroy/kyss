@@ -1,4 +1,5 @@
 use super::{London, UK, stop_id, time, valid};
+pub(super) use crate::traffic::geometry::encode;
 use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
 use kyss_shared::{
@@ -328,30 +329,6 @@ fn leg(l: &Value, geometry: bool) -> Option<Leg> {
     })
 }
 
-/// Shared five-decimal polyline format, accepting GeoJSON [longitude, latitude].
-pub(super) fn encode(points: impl Iterator<Item = [f64; 2]>) -> Option<String> {
-    let mut previous = [0i32; 2];
-    let mut out = String::new();
-    let mut count = 0;
-    for [lon, lat] in points {
-        if lon.abs() > 180. || lat.abs() > 85. || count >= 12000 {
-            return None;
-        }
-        for (v, prev) in [lat, lon].iter().zip(&mut previous) {
-            let scaled = (v * 100000.).round() as i32;
-            let delta = scaled - *prev;
-            *prev = scaled;
-            let mut u = ((delta << 1) ^ (delta >> 31)) as u32;
-            while u >= 32 {
-                out.push(((u & 31) as u8 + 95) as char);
-                u >>= 5
-            }
-            out.push((u as u8 + 63) as char);
-        }
-        count += 1;
-    }
-    (count >= 2).then_some(out)
-}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,5 @@
 use chrono_tz::{
-    Europe::{London, Oslo},
+    Europe::{Athens, London, Oslo},
     Tz,
 };
 use kyss_shared::{Stop, TripType, london};
@@ -9,6 +9,7 @@ use leptos::prelude::*;
 pub enum Area {
     Norway,
     London,
+    Athens,
 }
 
 #[derive(Clone, Copy)]
@@ -23,7 +24,7 @@ fn device_zone() -> String {
         .unwrap_or_default()
 }
 impl Area {
-    const ALL: [Self; 2] = [Self::Norway, Self::London];
+    const ALL: [Self; 3] = [Self::Norway, Self::London, Self::Athens];
 
     pub fn start(id: &str, query: Option<&str>) -> Self {
         if !id.is_empty() {
@@ -56,10 +57,13 @@ impl Area {
         match self {
             Self::Norway => "Noreg",
             Self::London => "London",
+            Self::Athens => "Aten",
         }
     }
     pub fn of(id: &str) -> Self {
-        if london::endpoint(id) {
+        if id.starts_with(kyss_shared::athens::STOP) {
+            Self::Athens
+        } else if london::endpoint(id) {
             Self::London
         } else {
             Self::Norway
@@ -68,12 +72,21 @@ impl Area {
     pub fn key(self) -> &'static str {
         match self {
             Self::London => "london",
+            Self::Athens => "athens",
             Self::Norway => "no",
+        }
+    }
+    pub fn provider(self) -> &'static str {
+        match self {
+            Self::Norway => "Entur",
+            Self::London => "TfL",
+            Self::Athens => "Staseis",
         }
     }
     pub fn zone(self) -> Tz {
         match self {
             Self::London => London,
+            Self::Athens => Athens,
             Self::Norway => Oslo,
         }
     }
@@ -123,8 +136,8 @@ pub fn AreaPicker(
 }
 
 #[component]
-pub fn FavouritePositionNote(london: bool) -> impl IntoView {
-    let provider = if london { "TfL" } else { "Entur" };
+pub fn FavouritePositionNote(area: Area) -> impl IntoView {
+    let provider = area.provider();
     view! {
         <p class="position-note">
             {format!("Når du opnar favoritten, deler Kyss posisjonen din med {provider} éin gong.")}
@@ -135,7 +148,7 @@ pub fn FavouritePositionNote(london: bool) -> impl IntoView {
 #[component]
 pub fn BusChoice(area: RwSignal<Area>, bus_only: RwSignal<bool>) -> impl IntoView {
     view! {
-        <Show when=move ||area.get()==Area::London>
+        <Show when=move ||area.get()!=Area::Norway>
             <label class="bus-choice">
                 <input type="checkbox" bind:checked=bus_only />
                 "Berre buss"
@@ -151,6 +164,83 @@ pub fn Attribution() -> impl IntoView {
             <summary>"Powered by TfL Open Data"</summary>
             <p>"Contains OS data © Crown copyright and database rights 2016. Geomni UK Map data © and database rights [2019]."</p>
             <a href="https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service" target="_blank" rel="noreferrer">"Vilkår for TfL-data"</a>
+        </details>
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct AreaAccess {
+    area: RwSignal<Area>,
+    status: RwSignal<u16>,
+}
+impl AreaAccess {
+    pub fn new(area: RwSignal<Area>) -> Self {
+        let status = RwSignal::new(0);
+        Effect::new(move |_| {
+            let active = area.get() == Area::Athens;
+            status.set(0);
+            if !active {
+                return;
+            }
+            leptos::task::spawn_local_scoped_with_cancellation(async move {
+                use wasm_bindgen::JsCast;
+                loop {
+                    let reply = wasm_bindgen_futures::JsFuture::from(
+                        window().fetch_with_str("/api/athens/access"),
+                    )
+                    .await;
+                    let code = reply
+                        .ok()
+                        .and_then(|r| r.dyn_into::<web_sys::Response>().ok())
+                        .map_or(503, |r| r.status());
+                    status.try_set(code);
+                    gloo_timers::future::TimeoutFuture::new(60_000).await;
+                    while document().hidden() {
+                        gloo_timers::future::TimeoutFuture::new(3000).await;
+                    }
+                }
+            });
+        });
+        Self { area, status }
+    }
+    pub fn allowed(self) -> bool {
+        self.area.get() != Area::Athens || self.status.get() == 204
+    }
+}
+
+#[component]
+pub fn AthensGate(access: AreaAccess) -> impl IntoView {
+    view! {
+        <Show when=move ||!access.allowed()>
+            <section class="welcome athens-gate" role="status">
+                <h2>"Aten"</h2>
+                <p>{move ||match access.status.get(){
+                    0=>"Sjekkar tilgang …",
+                    401=>"Prøveversjonen av Aten krev innlogging med Authentik.",
+                    403=>"Kontoen din har ikkje tilgang til Aten.",
+                    404=>"Aten er ikkje opna for bruk enno.",
+                    _=>"Fekk ikkje sjekka tilgangen til Aten. Prøv igjen seinare."
+                }}</p>
+                <Show when=move ||access.status.get()==401>
+                    <a rel="external" class="btn btn-primary" href="/oauth2/start?area=athens">"Logg inn med Authentik"</a>
+                </Show>
+                <Show when=move ||access.status.get()==403>
+                    <a rel="external" href="/oauth2/sign_out" on:click=move |_|crate::components::profile::disconnect()>"Logg ut av Kyss"</a>
+                </Show>
+            </section>
+        </Show>
+    }
+}
+#[component]
+pub fn AthensCredit() -> impl IntoView {
+    view! {
+        <details class="london-credit">
+            <summary>"Aten · Staseis, OASA og STASY"</summary>
+            <p>"Sanntid for buss når det finst. Metro og trikk følgjer rettleiande rutetider. Kartposisjonar merkte «Estimert» er rekna frå rutetabellen."</p>
+            <a href="https://www.stasy.gr/en/timetables/" rel="noreferrer" target="_blank">"Rutetider hos STASY"</a>
+            " · "<a href="https://telematics.oasa.gr/en/" rel="noreferrer" target="_blank">"OASA"</a>
+            " · "<a href="https://staseis.gr/" rel="noreferrer" target="_blank">"Staseis"</a>
+            <p><a rel="external" href="/oauth2/sign_out" on:click=move |_|crate::components::profile::disconnect()>"Logg ut av Kyss"</a></p>
         </details>
     }
 }

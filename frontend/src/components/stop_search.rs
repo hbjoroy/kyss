@@ -1,5 +1,5 @@
 use super::{area::Area, icon::Icon};
-use kyss_shared::Stop;
+use kyss_shared::{Stop, athens::Suggestion};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
@@ -24,7 +24,7 @@ pub fn StopSearch(
 ) -> impl IntoView {
     let input_value = display_value;
     let is_here = move || here.is_some_and(|value| value.get());
-    let suggestions = RwSignal::new(Vec::<Stop>::new());
+    let suggestions = RwSignal::new(Vec::<Suggestion>::new());
     let show_suggestions = RwSignal::new(false);
     let show_recents = RwSignal::new(false);
     let debounce_handle = RwSignal::new(Option::<i32>::None);
@@ -218,11 +218,11 @@ pub fn StopSearch(
                     </Show>
                     {move || {
                         let mut hits = suggestions.get();
-                        if area.get()==Area::London && bus_only.get() {
+                        if area.get()!=Area::Norway && bus_only.get() {
                             let query = input_value.get().trim().to_lowercase();
                             hits.sort_by_key(|s| {
-                                let bus = s.category.as_deref()==Some("bus");
-                                let name=s.name.to_lowercase();
+                                let bus = matches!(s.stop.category.as_deref(), Some("bus"|"trolley"));
+                                let name=s.stop.name.to_lowercase();
                                 let exact=name.split(" · ").next()==Some(query.as_str());
                                 match (bus,exact,name.starts_with(&query)) {
                                     (true,true,_)=>0,
@@ -231,11 +231,12 @@ pub fn StopSearch(
                                 }
                             });
                         }
-                        hits.into_iter().map(|stop| {
+                        hits.into_iter().map(|Suggestion{stop,lines}| {
+                            let routes=if lines.len()>5 { format!("{} +{}", lines[..5].join(" · "), lines.len()-5) } else {lines.join(" · ")};
                             let name = stop.name.clone();
-                            let category=if area.get()==Area::London {
+                            let category=if area.get()!=Area::Norway {
                                 match stop.category.as_deref(){
-                                    Some("address")=>"Søk på adresse",Some("postcode")=>"Postnummer",Some("tube")=>"Tube",Some("bus")=>"Buss",Some("dlr")=>"DLR",Some("overground")=>"Overground",
+                                    Some("metro")=>"Metro", Some("trolley")=>"Trolleybuss", Some("address")=>"Søk på adresse",Some("postcode")=>"Postnummer",Some("tube")=>"Tube",Some("bus")=>"Buss",Some("dlr")=>"DLR",Some("overground")=>"Overground",
                                     Some("national-rail")=>"Tog",Some("elizabeth-line")=>"Elizabeth",Some("tram")=>"Trikk",
                                     Some("river-bus")=>"Båt",_=>""
                                 }
@@ -248,7 +249,9 @@ pub fn StopSearch(
                                         select_stop(stop_clone.clone());
                                     }
                                 >
-                                    <span class="stop-name">{name}</span>
+                                    <span class="stop-name">{name}
+                                        {(!routes.is_empty()).then(||view!{<small class="stop-lines">{routes}</small>})}
+                                    </span>
                                     {(!category.is_empty()).then(||view!{<small class="stop-mode">{category}</small>})}
                                 </li>
                             }
@@ -260,10 +263,14 @@ pub fn StopSearch(
     }
 }
 
-async fn fetch_stops(query: &str, area: Area) -> Result<Vec<Stop>, String> {
+async fn fetch_stops(query: &str, area: Area) -> Result<Vec<Suggestion>, String> {
     let url = format!(
         "{}/stops/search?q={}&area={}",
-        API_BASE,
+        if area == Area::Athens {
+            "/api/athens"
+        } else {
+            API_BASE
+        },
         urlencoding::encode(query),
         area.key()
     );
@@ -283,7 +290,15 @@ async fn fetch_stops(query: &str, area: Area) -> Result<Vec<Stop>, String> {
         .await
         .map_err(|e| format!("{:?}", e))?;
 
-    let stops: Vec<Stop> = serde_wasm_bindgen::from_value(json).map_err(|e| format!("{:?}", e))?;
-
-    Ok(stops)
+    if area == Area::Athens {
+        return serde_wasm_bindgen::from_value(json).map_err(|e| format!("{e:?}"));
+    }
+    let stops: Vec<Stop> = serde_wasm_bindgen::from_value(json).map_err(|e| format!("{e:?}"))?;
+    Ok(stops
+        .into_iter()
+        .map(|stop| Suggestion {
+            stop,
+            lines: vec![],
+        })
+        .collect())
 }

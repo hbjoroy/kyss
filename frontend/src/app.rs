@@ -14,12 +14,16 @@ use crate::storage::AppDataSignal;
 #[derive(Clone, Copy)]
 pub struct Clock(pub ReadSignal<i64>);
 
-fn clock_label(ms: i64) -> String {
-    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms as f64));
+fn clock_label(ms: i64, area: Area) -> String {
+    use chrono::Datelike;
+    let Some(now) = chrono::DateTime::from_timestamp_millis(ms) else {
+        return String::new();
+    };
+    let d = now.with_timezone(&area.zone());
     let day = [
         "Søndag", "Måndag", "Tysdag", "Onsdag", "Torsdag", "Fredag", "Laurdag",
-    ][d.get_day() as usize];
-    format!("{day} kl. {:02}:{:02}", d.get_hours(), d.get_minutes())
+    ][d.weekday().num_days_from_sunday() as usize];
+    format!("{day} kl. {}", d.format("%H:%M"))
 }
 
 #[component]
@@ -28,18 +32,18 @@ fn AppHeader() -> impl IntoView {
     let compact = move || location.pathname.with(|path| path != "/");
     let clock = expect_context::<Clock>();
     let header_area = expect_context::<HeaderArea>().0;
-    let london = Memo::new(move |_| header_area.get() == Area::London);
-    let label = Memo::new(move |_| clock_label(clock.0.get()));
+    let abroad = Memo::new(move |_| header_area.get() != Area::Norway);
+    let label = Memo::new(move |_| clock_label(clock.0.get(), header_area.get()));
 
     view! {
         <header class="app-header" class:compact=compact>
             <div class="skyline" aria-hidden="true">
-                <Show when=move ||london.get() fallback=||view!{
+                <Show when=move ||abroad.get() fallback=||view!{
                     <div class="sun"></div><div class="mountains"></div><div class="mountains near"></div>
                     <div class="wharf">{(0..8).map(|_|view!{ <i></i> }).collect_view()}</div>
                 }>
                     <div class="london-river"></div>
-                    <div class="london-art" inner_html=include_str!("london.svg")></div>
+                    <div class="london-art" inner_html=move ||if header_area.get()==Area::Athens{include_str!("athens.svg")}else{include_str!("london.svg")}></div>
                 </Show>
                 <div class="harbour"></div>
             </div>
@@ -53,7 +57,9 @@ fn AppHeader() -> impl IntoView {
 
 #[component]
 pub fn App() -> impl IntoView {
-    provide_context(AppDataSignal::new());
+    let app = AppDataSignal::new();
+    provide_context(app);
+    crate::components::profile::install(app);
     provide_context(HeaderArea(RwSignal::new(Area::start("", None))));
     let full_trip = FullTripViewSignal(RwSignal::new(None));
     provide_context(full_trip);
@@ -83,5 +89,19 @@ pub fn App() -> impl IntoView {
             {move || full_trip.0.get().map(|pattern| view! { <TripDetailView pattern=pattern /> })}
             <crate::components::transit::Explorer />
         </Router>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn city_clock_updates_the_day_at_midnight() {
+        let ms = chrono::DateTime::parse_from_rfc3339("2026-12-31T22:10:00Z")
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(clock_label(ms, Area::Athens), "Fredag kl. 00:10");
+        assert_eq!(clock_label(ms, Area::Norway), "Torsdag kl. 23:10");
+        assert_eq!(clock_label(ms, Area::London), "Torsdag kl. 22:10");
     }
 }

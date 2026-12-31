@@ -1,5 +1,5 @@
 use crate::components::{
-    area::{Area, AreaSwitch, Attribution},
+    area::{Area, AreaAccess, AreaSwitch, AthensCredit, AthensGate, Attribution},
     icon::Icon,
     trip_type_card::TripTypeCard,
 };
@@ -11,6 +11,7 @@ pub fn HomePage() -> impl IntoView {
     let app = expect_context::<AppDataSignal>();
     let editing = RwSignal::new(false);
     let area = RwSignal::new(Area::start("", None));
+    let access = AreaAccess::new(area);
     // A phone can cross time zones while the home page is in the background.
     let focus = window_event_listener(leptos::ev::focus, move |_| {
         let selected = Area::start("", None);
@@ -31,7 +32,7 @@ pub fn HomePage() -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
-    let has_trips = move || visible.with(|trips| !trips.is_empty());
+    let has_trips = move || access.allowed() && visible.with(|trips| !trips.is_empty());
 
     view! {
         <section>
@@ -48,6 +49,8 @@ pub fn HomePage() -> impl IntoView {
                 </Show>
             </div>
             <AreaSwitch area=area on_change=Callback::new(move |_| editing.set(false)) />
+            <AthensGate access=access/>
+            <Show when=move ||access.allowed()>
             <Show when=has_trips fallback=move ||view!{
                 <div class="welcome">
                     <p>{move ||if app.data.with(|d|d.trip_types.is_empty()) {
@@ -61,7 +64,7 @@ pub fn HomePage() -> impl IntoView {
             }>
                 <div class="favourites">
                     <For each=move ||visible.get()
-                        key=|trip| trip.id.clone()
+                        key=|trip| serde_json::to_string(trip).unwrap_or_else(|_|trip.id.clone())
                         children=move |trip| view! { <TripTypeCard trip_type=trip editing=editing /> }
                     />
                 </div>
@@ -70,7 +73,10 @@ pub fn HomePage() -> impl IntoView {
                 </Show>
                 <a href="/search" class="btn other-search"><Icon name="search" />"Søk etter ei anna reise"</a>
             </Show>
+            </Show>
         </section>
+        <crate::components::profile::ProfilePanel/>
+        <Show when=move ||area.get()==Area::Athens && access.allowed()><AthensCredit/></Show>
         <Show when=move ||area.get()==Area::London && has_trips()><Attribution/></Show>
     }
 }

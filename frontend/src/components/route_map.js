@@ -18,8 +18,8 @@ class RouteMap extends HTMLElement {
     connectedCallback() {
         const events = new AbortController();
         this.events = events;
-        this.london = this.hasAttribute('data-estimate') ||
-            JSON.parse(this.dataset.services || '[]').some(s => s.london);
+        this.international = this.hasAttribute('data-estimate') ||
+            JSON.parse(this.dataset.services || '[]').some(s => s.london || s.athens);
         const observer = new IntersectionObserver(([entry]) => {
             this.visible = entry.isIntersecting;
             this.sync();
@@ -51,7 +51,7 @@ class RouteMap extends HTMLElement {
         } else if (!mapEnabled() && !this.optedIn) {
             if (this.hasAttribute('data-optional')) return;
             this.stop();
-            if (this.london) {
+            if (this.international) {
                 // Roaming can look like 3G even on a fast connection. Keep
                 // the sketch small and defer map tiles until explicitly asked.
                 const button = document.createElement('button');

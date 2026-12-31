@@ -11,7 +11,14 @@ use crate::journey::{
 use kyss_shared::{JourneyResult, Leg, Notice, TransportMode, TripPattern};
 use leptos::prelude::*;
 
-fn london(trip: &TripPattern) -> bool {
+fn international(trip: &TripPattern) -> bool {
+    if trip.legs.iter().any(|l| {
+        l.line
+            .as_ref()
+            .is_some_and(|s| s.id.starts_with(kyss_shared::athens::LINE))
+    }) {
+        return true;
+    }
     trip.legs.iter().any(|l| {
         l.from_id
             .as_deref()
@@ -26,7 +33,7 @@ fn london(trip: &TripPattern) -> bool {
 // original notices on each leg for the full journey.
 fn common_notices(trips: &[TripPattern]) -> Vec<Notice> {
     let mut shared = Vec::new();
-    if let Some((first, rest)) = trips.split_first().filter(|(trip, _)| london(trip)) {
+    if let Some((first, rest)) = trips.split_first().filter(|(trip, _)| international(trip)) {
         for notice in first.legs.iter().flat_map(|l| &l.notices) {
             if !shared.contains(notice)
                 && rest
@@ -117,7 +124,7 @@ fn TripPatternCard(
     let clock = expect_context::<Clock>();
     let expanded = RwSignal::new(false);
     let full_trip = expect_context::<FullTripViewSignal>();
-    let is_london = london(&pattern);
+    let international_trip = international(&pattern);
     let connection = Connection::between(&pattern.legs);
     let track = segments(&pattern)
         .into_iter()
@@ -152,7 +159,7 @@ fn TripPatternCard(
         .legs
         .iter()
         .find(|l| l.mode != TransportMode::Foot)
-        .filter(|l| (is_london && l.mode == TransportMode::Bus) || approach.is_some())
+        .filter(|l| (international_trip && l.mode == TransportMode::Bus) || approach.is_some())
         .and_then(|leg| {
             let page = Page::Stop(leg.from_id.clone()?);
             let at = leg.from_name.clone();
@@ -302,7 +309,7 @@ fn TripPatternCard(
                 <span class="trip-notes">
                     <span>{left}</span>
                     <span>{move ||times.with(|t|t.duration.clone())}</span>
-                    <span class="lines" class:london-lines=is_london>{lines}</span>
+                    <span class="lines" class:london-lines=international_trip>{lines}</span>
                 </span>
                 <span class="trip-subtitle">
                     {move ||times.with(|t|t.delay.clone()).map(|d|view!{<span class="delayed">{d}</span>})}
@@ -323,7 +330,7 @@ fn TripPatternCard(
                     </div>
                     <RouteDetailView pattern={
                         let mut detail = pattern.get_value();
-                        if is_london {
+                        if international_trip {
                             for l in &mut detail.legs { l.notices.clear(); }
                         }
                         detail

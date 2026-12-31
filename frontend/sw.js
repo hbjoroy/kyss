@@ -6,7 +6,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   // Only cache our app shell. Map tiles use the provider's HTTP cache policy.
   const url = new URL(e.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || e.request.method !== 'GET') {
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/oauth2/') || e.request.method !== 'GET') {
     return;
   }
   e.respondWith(

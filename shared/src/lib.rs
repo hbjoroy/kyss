@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+pub mod athens;
 mod preference;
+pub mod profile;
 
 // --- Stop ---
 
@@ -300,7 +302,7 @@ pub mod transit;
 
 // --- Local storage wrapper ---
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TimePeriod {
     pub id: String,
     pub name: String,

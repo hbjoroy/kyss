@@ -43,7 +43,12 @@ pub fn RouteDetailView(pattern: TripPattern, #[prop(optional)] fullscreen: bool)
     let sj_ids: Vec<_> = legs_signal.with_untracked(|legs| {
         legs.iter()
             .enumerate()
-            .filter_map(|(i, leg)| leg.service_journey_id.clone().map(|id| (i, id)))
+            .filter_map(|(i, leg)| {
+                leg.service_journey_id
+                    .clone()
+                    .filter(|id| !id.starts_with(kyss_shared::athens::RUN))
+                    .map(|id| (i, id))
+            })
             .collect()
     });
     if !sj_ids.is_empty() {

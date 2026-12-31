@@ -21,7 +21,9 @@ A bus/transit schedule app for finding your next journey in Norway, built with R
 - 🎨 Clean, responsive, mobile-first UI
 - ⏱️ Real-time delay indicators
 - [Service alerts, delayed direct buses and roadworks along the route](docs/trafikk.md)
-- 📦 All user data in localStorage
+- [Private Athens pilot for bus, metro and tram with Authentik access](docs/athens.md)
+- [Optional Authentik profile sync for favourites and settings](docs/profiles.md)
+- 📦 Local favourites by default, with optional profile sync
 
 ## EnTur API Dependency
 

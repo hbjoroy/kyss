@@ -1,9 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {upcoming, freshPositions} from '../public/vehicles.js';
 import {readOrigin} from '../src/origin.js';
 import {candidate, serves, pointAt} from '../public/forecast.js';
 import {approachWalk, metres, radiusPixels, watchTraveller} from '../public/location.js';
 import {tilted, closestStop} from '../public/route-layer.js';
+
+test('Athens keeps scheduled rail apart from GPS and expires the two independently', () => {
+    const trips = upcoming(['metro', 'bus'].map(id => ({athens: true, id, start: 1100, end: 5000})), 1000);
+    const reports = [
+        {id: 'metro', estimated: true, valid_until_ms: 1500},
+        {id: 'bus', estimated: false, valid_until_ms: 3000},
+        {id: 'another', estimated: false, valid_until_ms: 4000}
+    ];
+    assert.deepEqual(freshPositions(trips, reports, 1000).map(p => p.estimated), [true, false]);
+    assert.deepEqual(freshPositions(trips, reports, 1500).map(p => p.id), ['bus']);
+    assert.deepEqual(freshPositions(trips, reports, 3000), []);
+});
 
 test('a pinch near street level keeps the last perspective until the opposite threshold', () => {
     let active = false;

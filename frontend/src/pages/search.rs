@@ -1,4 +1,7 @@
-use crate::components::area::{Area, AreaPicker, Attribution, BusChoice, FavouritePositionNote};
+use crate::components::area::{
+    Area, AreaAccess, AreaPicker, AthensCredit, AthensGate, Attribution, BusChoice,
+    FavouritePositionNote,
+};
 use crate::components::transit::{Navigation, Page};
 use kyss_shared::{FavouriteOrigin, JourneyOrigin, JourneyResult, Stop, TripType};
 use leptos::prelude::*;
@@ -53,6 +56,7 @@ pub fn SearchPage() -> impl IntoView {
         ),
     };
     let area = RwSignal::new(initial_area);
+    let access = AreaAccess::new(area);
     let here = RwSignal::new(saved_here.is_some());
 
     // Keep the original stop metadata for a saved route. Links without a saved
@@ -86,7 +90,7 @@ pub fn SearchPage() -> impl IntoView {
         query_map.get("mode").as_deref() == Some("bus")
             || active.as_ref().is_some_and(|t| t.bus_only),
     );
-    let only_bus = move || area.get() == Area::London && bus_only.get();
+    let only_bus = move || area.get() != Area::Norway && bus_only.get();
     let active_trip_type = StoredValue::new(active);
 
     let from_display = RwSignal::new(initial_from_name);
@@ -111,6 +115,18 @@ pub fn SearchPage() -> impl IntoView {
         move || (here.get() || from_stop.with(Option::is_some)) && to_stop.with(Option::is_some);
     let save_open = RwSignal::new(false);
 
+    let detail = expect_context::<crate::components::trip_detail_view::FullTripViewSignal>();
+    // A revoked session must never leave a previous result visible after
+    // the user switches to a public area or a location request completes.
+    Effect::new(move |_| {
+        if !access.allowed() {
+            detail.0.set(None);
+            generation.update_value(|id| *id = id.wrapping_add(1));
+            state.set(Search::Editing);
+            save_open.set(false);
+            accuracy.set(None);
+        }
+    });
     let do_search = move || {
         let Some(to) = to_stop.get_untracked() else {
             return;
@@ -120,14 +136,14 @@ pub fn SearchPage() -> impl IntoView {
         if !use_position && from.is_none() {
             return;
         }
-        let london = area.get_untracked() == Area::London;
-        if london != kyss_shared::london::endpoint(&to.id) {
+        let selected = area.get_untracked();
+        if selected != Area::of(&to.id) {
             state.set(Search::Error("Vel eit reisemål i same reiseområde.".into()));
             return;
         }
         let time = selected_time.get_untracked();
         let minimum = min_transfer.get_untracked();
-        let bus = london && bus_only.get_untracked();
+        let bus = selected != Area::Norway && bus_only.get_untracked();
         save_open.set(false);
         accuracy.set(None);
         let attempt = generation.get_value().wrapping_add(1);
@@ -139,7 +155,7 @@ pub fn SearchPage() -> impl IntoView {
         });
         spawn_local(async move {
             let origin = if use_position {
-                let fix = current_origin(london).await;
+                let fix = current_origin(selected).await;
                 // A late permission response must never send coordinates after
                 // leaving, cancelling or starting a new search.
                 if state.try_with_untracked(|s| matches!(s,Search::Locating(id) if *id == attempt))
@@ -172,6 +188,9 @@ pub fn SearchPage() -> impl IntoView {
                 JourneyScope::Search,
             )
             .await;
+            if generation.try_get_value() != Some(attempt) {
+                return;
+            }
             state.try_set(match response {
                 Ok(result) => Search::Results(result),
                 Err(err) => Search::Error(err),
@@ -182,7 +201,22 @@ pub fn SearchPage() -> impl IntoView {
     if (!initial_from_id.is_empty() || (here.get_untracked() && opened_here))
         && !initial_to_id.is_empty()
     {
-        do_search();
+        if initial_area == Area::Athens {
+            let pending = StoredValue::new(true);
+            Effect::new(move |_| {
+                if !pending.get_value() {
+                    return;
+                }
+                if area.get() != Area::Athens {
+                    pending.set_value(false);
+                } else if access.allowed() {
+                    pending.set_value(false);
+                    do_search();
+                }
+            });
+        } else {
+            do_search();
+        }
     }
 
     let swap_stops = move |_| {
@@ -230,14 +264,16 @@ pub fn SearchPage() -> impl IntoView {
         <div class="search-page">
             <div class="row-heading search-nav">
                 <a class="text-button" href="/"><Icon name="back" />"Framsida"</a>
-                <Show when=move || !editing() && !unchanged()>
+                <Show when=move ||access.allowed() && !editing() && !unchanged()>
                     <button class="text-button" on:click=move |_|save_open.update(|v|*v = !*v)>
                         <Icon name="star" />{move || if save_open.get() { "Lukk" } else { "Lagre" }}
                     </button>
                 </Show>
             </div>
-            <div class="search-form" hidden=move || !editing()>
+            <div class="search-form" hidden=move || !editing() && access.allowed()>
                 <AreaPicker area=area here=here from=from_stop to=to_stop origin=from_display destination=to_display time=selected_time />
+                <AthensGate access=access/>
+                <div hidden=move ||!access.allowed()>
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
                         <StopSearch area=area bus_only=bus_only label="Frå" here=here selection=from_stop display_value=from_display opposite_stop=to_stop />
@@ -247,31 +283,28 @@ pub fn SearchPage() -> impl IntoView {
                         <Icon name="swap" />
                     </button>
                 </div>
-                {move || (area.get()==Area::London && to_stop.with(Option::is_none))
-                    .then(||from_stop.get()).flatten().filter(|s|s.id.starts_with(kyss_shared::london::STOP)).map(|stop|view!{
+                {move || (area.get()!=Area::Norway && to_stop.with(Option::is_none))
+                    .then(||from_stop.get()).flatten().filter(|s|s.id.starts_with(kyss_shared::london::STOP)||s.id.starts_with(kyss_shared::athens::STOP)).map(|stop|view!{
                         <button type="button" class="text-button live-board" on:click=move |_|nav.open(Page::Stop(stop.id.clone()))>
-                            "Sjå sanntid frå "{stop.name}
+                            {if area.get()==Area::Athens{"Sjå avgangar frå "}else{"Sjå sanntid frå "}}{stop.name}
                         </button>
                     })}
                 <Show when=move ||here.get()>
-                    <p class="position-note">{move || if area.get()==Area::London {
-                        "Når du søkjer, deler Kyss posisjonen din med TfL éin gong."
-                    } else {
-                        "Når du søkjer, deler Kyss posisjonen din med Entur éin gong."
-                    }}</p>
+                    <p class="position-note">{move || format!("Når du søkjer, deler Kyss posisjonen din med {} éin gong.",area.get().provider())}</p>
                 </Show>
                 <BusChoice area=area bus_only=bus_only />
                 {move ||view!{<TimePicker selected_time=selected_time area=area.get() />}}
-                <Show when=move ||area.get()==Area::Norway fallback=||view!{
-                    <p class="area-note">"London-tid · TfL reknar ut bytetida"</p>
+                <Show when=move ||area.get()==Area::Norway fallback=move ||view!{
+                    <p class="area-note">{move ||if area.get()==Area::Athens {"Lokal tid i Aten · Søk med greske eller latinske bokstavar"}else{"London-tid · TfL reknar ut bytetida"}}</p>
                 }>
                     <TransferGap min_transfer=min_transfer />
                 </Show>
                 <button class="btn btn-primary search-btn" on:click=move |_|do_search() disabled=move || !can_search()>
                     "Vis avgangar"
                 </button>
+                </div>
             </div>
-            <Show when=move || !editing()>
+            <Show when=move ||access.allowed() && !editing()>
                 <div class="search-summary">
                     <div class="row-heading search-title">
                         <h1>{heading}</h1>
@@ -306,6 +339,9 @@ pub fn SearchPage() -> impl IntoView {
                 <Show when=move ||area.get()==Area::London>
                     <p class="area-note">{move ||if only_bus() {"Berre buss · London-tid · Trykk på eit stopp for sanntid"}else{"London-tid · Trykk på eit stopp for sanntid"}}</p>
                 </Show>
+                <Show when=move ||area.get()==Area::Athens>
+                    <p class="area-note">{move ||if only_bus(){"Berre buss · Aten-tid"}else{"Aten-tid · Rettleiande tider for metro og trikk. Sjekk siste avgang hos STASY."}}</p>
+                </Show>
                 <div class="row-heading departure-heading">
                     <span>{move || selected_time.get()
                         .and_then(|iso| chrono::DateTime::parse_from_rfc3339(&iso).ok())
@@ -320,6 +356,7 @@ pub fn SearchPage() -> impl IntoView {
                 </Show>
             </Show>
 
+            <Show when=move ||access.allowed()>
             {move || state.with(|s| match s {
                 Search::Editing => ().into_any(),
                 Search::Locating(_) => view! { <p role="status" class="no-results">"Finn posisjonen din …"</p> }.into_any(),
@@ -333,6 +370,8 @@ pub fn SearchPage() -> impl IntoView {
                 },
             })}
             <Show when=move ||area.get()==Area::London><Attribution/></Show>
+            <Show when=move ||area.get()==Area::Athens><AthensCredit/></Show>
+            </Show>
         </div>
     }
 }
@@ -358,10 +397,7 @@ fn SaveFavourite(
     open: RwSignal<bool>,
 ) -> impl IntoView {
     let app = expect_context::<AppDataSignal>();
-    let london = to.with_untracked(|stop| {
-        stop.as_ref()
-            .is_some_and(|s| kyss_shared::london::endpoint(&s.id))
-    });
+    let selected_area = to.with_untracked(|s| s.as_ref().map_or(Area::Norway, |s| Area::of(&s.id)));
     let name = RwSignal::new(String::new());
     let icon = RwSignal::new("🚌".to_owned());
     let navigate = use_navigate();
@@ -406,7 +442,7 @@ fn SaveFavourite(
         <div class="save-form">
             <label for="fav-name">"Ny favoritt"</label>
             <input class="save-name-input" id="fav-name" placeholder=if here {"Til dømes «Til hotellet»"} else {"Til dømes «Til jobb»"} bind:value=name />
-            {here.then(||view!{<FavouritePositionNote london=london />})}
+            {here.then(||view!{<FavouritePositionNote area=selected_area />})}
             <IconPicker icon=icon />
             <div class="save-actions">
                 <button class="btn btn-primary" disabled=move ||name.get().trim().is_empty()

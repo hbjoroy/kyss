@@ -25,6 +25,26 @@ spec:
               value: {{ .Values.kyss.port | quote }}
             - name: FRONTEND_DIST_DIR
               value: "/app/dist"
+            - name: KYSS_AUTH_ENABLED
+              value: {{ .Values.kyss.auth.enabled | quote }}
+            - name: KYSS_PROFILE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kyss-profile
+                  key: password
+                  optional: true
+            - name: KYSS_ATHENS_SUBJECT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.kyss.athensConfigMap | quote }}
+                  key: subject
+                  optional: true
+            - name: KYSS_ATHENS_ACCESS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.kyss.athensConfigMap | quote }}
+                  key: access
+                  optional: true
             - name: RUST_LOG
               value: "info"
           livenessProbe:

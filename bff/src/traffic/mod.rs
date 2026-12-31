@@ -19,6 +19,7 @@ struct Entry<V> {
 pub struct Cache<K, V> {
     slots: Mutex<HashMap<K, Arc<Entry<V>>>>,
     ttl: Duration,
+    keep: fn(&V) -> bool,
     capacity: usize,
     inflight: Semaphore,
 }
@@ -28,9 +29,16 @@ impl<K: Eq + Hash + Clone, V> Cache<K, V> {
         Self {
             slots: Mutex::new(HashMap::new()),
             ttl: Duration::from_secs(seconds),
+            keep: |_| false,
             capacity,
             inflight: Semaphore::new(parallel),
         }
+    }
+
+    /// Respect a provider's next update time even after the minimum TTL.
+    pub fn keep_while(mut self, keep: fn(&V) -> bool) -> Self {
+        self.keep = keep;
+        self
     }
 
     pub async fn get(&self, key: K, load: impl Future<Output = Option<V>>) -> Option<Arc<V>> {
@@ -43,6 +51,7 @@ impl<K: Eq + Hash + Clone, V> Cache<K, V> {
                     self.ttl
                 };
                 e.created.elapsed() < lifetime
+                    || matches!(e.value.get(), Some(Some(v)) if (self.keep)(v))
             });
             if slots.len() >= self.capacity && !slots.contains_key(&key) {
                 let oldest = slots
@@ -106,6 +115,12 @@ mod tests {
         assert_eq!(a.as_deref(), Some(&1));
         assert_eq!(c.get("B", async { Some(3) }).await.as_deref(), Some(&3));
         assert_eq!(c.slots.lock().unwrap().len(), 1);
+        let provider = Cache::new(0, 2, 1).keep_while(|v| *v == 1);
+        provider.get("A", async { Some(1) }).await;
+        assert_eq!(
+            provider.get("A", async { Some(2) }).await.as_deref(),
+            Some(&1)
+        );
         let expiring = Cache::new(0, 2, 1);
         expiring.get("A", async { Some(1) }).await;
         assert_eq!(

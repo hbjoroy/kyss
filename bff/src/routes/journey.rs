@@ -50,6 +50,11 @@ async fn plan_journey(
 }
 
 fn validate_origin(req: &JourneyRequest) -> Result<bool, StatusCode> {
+    if req.to.starts_with("ATH:")
+        || matches!(&req.from, JourneyOrigin::Stop(id) if id.starts_with("ATH:"))
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let london = kyss_shared::london::endpoint(&req.to);
     match &req.from {
         JourneyOrigin::Stop(id) if kyss_shared::london::endpoint(id) == london => Ok(london),

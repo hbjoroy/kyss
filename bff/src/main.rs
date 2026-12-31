@@ -1,3 +1,6 @@
+mod access;
+mod athens;
+mod profile;
 mod entur;
 mod london;
 mod routes;
@@ -39,7 +42,8 @@ async fn main() {
         .route_service("/search", index.clone())
         .route_service("/trip-type/{id}", index)
         .fallback_service(frontend)
-        .layer(cors);
+        .layer(cors)
+        .merge(access::router());
 
     let ip = std::env::var("LISTEN_IP")
         .ok()
