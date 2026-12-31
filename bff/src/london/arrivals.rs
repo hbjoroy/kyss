@@ -1,9 +1,9 @@
 use super::{London, time, valid};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use kyss_shared::london::{Arrival, Board, LINE, STOP};
+use kyss_shared::london::{Arrival, Board, LINE, LondonLine, STOP};
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::task::JoinSet;
 
@@ -120,7 +120,7 @@ impl Prediction {
                 platform: self
                     .platform_name
                     .clone()
-                    .filter(|s| !s.starts_with("->"))
+                    .filter(|s| !s.starts_with("->") && !s.trim().eq_ignore_ascii_case("null"))
                     .unwrap_or_default(),
                 location: self.current_location.clone().unwrap_or_default(),
                 vehicle: self.vehicle(),
@@ -144,6 +144,41 @@ fn ordered(mut rows: Vec<(i64, Arrival)>) -> Vec<Arrival> {
             ))
         })
         .collect()
+}
+
+// Independent ETA updates can put adjacent stops in the wrong order.
+// Only use a line when every visit occurs once and all matching branches
+// agree. A loop, diversion or ambiguous direction keeps the original list.
+fn order_by_route(arrivals: &mut [Arrival], line: &LondonLine) {
+    let visits = arrivals
+        .iter()
+        .map(|r| r.stop.as_str())
+        .collect::<HashSet<_>>();
+    if visits.len() != arrivals.len() {
+        return;
+    }
+    let mut matches = line.routes.iter().filter_map(|r| {
+        let stops = r
+            .stops
+            .iter()
+            .map(|p| p.id.as_str())
+            .filter(|id| visits.contains(id))
+            .collect::<Vec<_>>();
+        (stops.len() == visits.len() && stops.iter().copied().collect::<HashSet<_>>() == visits)
+            .then_some(stops)
+    });
+    let Some(stops) = matches.next() else {
+        return;
+    };
+    if matches.any(|order| order != stops) {
+        return;
+    }
+    let indices = stops
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| (id, i))
+        .collect::<HashMap<_, _>>();
+    arrivals.sort_by_key(|r| indices[r.stop.as_str()]);
 }
 
 impl London {
@@ -202,7 +237,14 @@ impl London {
             .filter(|p| p.vehicle().as_deref() == Some(key))
             .filter_map(|r| r.arrival(now, 3600))
             .collect();
-        let arrivals = ordered(rows);
+        let mut arrivals = ordered(rows);
+        if arrivals.len() >= 2
+            && arrivals.iter().all(|a| a.stop.starts_with("TFL:Stop:4900"))
+            && let Ok(Some(line)) =
+                tokio::time::timeout(std::time::Duration::from_secs(2), self.line(parts[1])).await
+        {
+            order_by_route(&mut arrivals, &line);
+        }
         Ok(Board {
             name: arrivals
                 .first()
@@ -218,6 +260,44 @@ impl London {
 mod tests {
     use super::*;
     #[test]
+    fn bus_order_preserves_estimates_and_rejects_ambiguous_branches() {
+        use kyss_shared::{london::Route, transit::Place};
+        let branch = |ids: [&str; 3]| Route {
+            name: String::new(),
+            path: None,
+            stops: ids
+                .iter()
+                .map(|id| Place {
+                    id: (*id).into(),
+                    name: String::new(),
+                    point: [0., 0.],
+                })
+                .collect(),
+        };
+        let mut line = LondonLine {
+            code: "1".into(),
+            routes: vec![branch(["A", "B", "C"]), branch(["A", "C", "B"])],
+        };
+        let mut rows =
+            [("A", "12:00"), ("C", "12:04"), ("B", "12:05")].map(|(stop, expected)| Arrival {
+                stop: stop.into(),
+                expected: expected.into(),
+                name: String::new(),
+                line: String::new(),
+                code: String::new(),
+                towards: String::new(),
+                platform: String::new(),
+                location: String::new(),
+                vehicle: None,
+            });
+        order_by_route(&mut rows, &line);
+        assert_eq!(rows[1].stop, "C");
+        line.routes.pop();
+        order_by_route(&mut rows, &line);
+        assert_eq!(rows[1].stop, "B");
+        assert_eq!(rows[1].expected, "12:05");
+    }
+    #[test]
     fn group_uses_rail_station_and_real_bus_bays() {
         let node:Node=serde_json::from_value(serde_json::json!({"naptanId":"HUBWAT","commonName":"Waterloo","stopType":"TransportInterchange","children":[
             {"naptanId":"490G11","commonName":"Bus","stopType":"NaptanOnstreetBusCoachStopPair","children":[
@@ -227,10 +307,11 @@ mod tests {
     }
     #[test]
     fn predictions_are_scoped_and_expire() {
-        let p:Prediction=serde_json::from_value(serde_json::json!({"lineId":"jubilee","lineName":"Jubilee","naptanId":"940GZZLUWLO","stationName":"Waterloo","vehicleId":"202","direction":"inbound","expectedArrival":"2026-07-02T12:00:00Z"})).unwrap();
+        let p:Prediction=serde_json::from_value(serde_json::json!({"lineId":"jubilee","lineName":"Jubilee","naptanId":"940GZZLUWLO","stationName":"Waterloo","vehicleId":"202","platformName":"null","direction":"inbound","expectedArrival":"2026-07-02T12:00:00Z"})).unwrap();
         let now = DateTime::parse_from_rfc3339(&p.expected_arrival)
             .unwrap()
             .timestamp();
+        assert!(p.arrival(now, 900).unwrap().1.platform.is_empty());
         assert_eq!(p.vehicle().as_deref(), Some("202:jubilee:-:inbound"));
         assert!(p.arrival(now - 901, 900).is_none());
         assert!(p.arrival(now + 1, 900).is_none());

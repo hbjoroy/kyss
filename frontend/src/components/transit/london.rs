@@ -1,7 +1,7 @@
 use super::{Navigation, Page, fetch, line::stops, load, waiting};
 use crate::{
     components::{area::Attribution, icon::Icon},
-    journey::format_time,
+    journey::{format_time, timestamp},
 };
 use kyss_shared::london::{Arrival, Board, LondonLine, Route};
 use leptos::{prelude::*, task::spawn_local_scoped_with_cancellation};
@@ -80,6 +80,8 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
         <Show when=move ||stale.get()><p class="bulletin">"Oppdatering forseinka. Viser siste melding."</p></Show>
         {move ||data.with(|v|{
             let Some(Some(b))=v else{return waiting(v.is_some())};
+            let inconsistent = vehicle && b.arrivals.windows(2).any(|w|
+                timestamp(&w[0].expected).zip(timestamp(&w[1].expected)).is_some_and(|(a,b)|a>b));
             let heading=if vehicle{short(&b.name)}else{&b.name};
             let first=b.arrivals.first();
             let chip=first.filter(|_|vehicle).map(|r|{
@@ -92,6 +94,7 @@ pub(super) fn ArrivalView(id: String, vehicle: bool) -> impl IntoView {
             view!{
                 <h1 class="bus-heading">{chip}{heading.to_owned()}</h1>
                 <p class="station-update">{if vehicle{"Neste melde stopp · London-tid"}else{"Venta framkomst · Neste 15 minutt · London-tid"}}</p>
+                {inconsistent.then(||view!{<p class="station-update">"Tidene frå TfL sprikjer. Stoppa er viste i linjerekkjefølgje."</p>})}
                 {location.map(|s|view!{<p class="live-location">{s}</p>})}
                 {b.partial.then(||view!{<p class="station-update">"Viser eit utval av plattformene på denne stasjonen."</p>})}
                 <div class="visit-list">
