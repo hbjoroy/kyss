@@ -189,14 +189,12 @@ test('map modes and location prompts follow the UI language without changing tri
         assert.equal(modeName('Metro'), 'Metro');
         await assert.rejects(readOrigin(null), /Kivinjari hiki/);
         await assert.rejects(readOrigin({getCurrentPosition: (_, fail) => fail({code:1})}), /Ruhusu Kyss/);
-        globalThis.document.documentElement.lang = 'sw-KE-x-sheng';
-        assert.equal(modeName('Buss'), 'Bus');
-        assert.equal(modeName('Bane'), 'Tram');
-        assert.equal(text('Innstilt', 'Imefutwa'), 'Imefutwa');
-        assert.equal(text('Vis meg', 'Nionyeshe', 'Niko wapi?'), 'Niko wapi?');
-        await assert.rejects(readOrigin({getCurrentPosition: (_, fail) => fail({code:1})}), /Ruhusu Kyss/);
         globalThis.document.documentElement.lang = 'sw-KE';
         assert.equal(modeName('Buss'), 'Basi');
+        assert.equal(modeName('Bane'), 'Tramu');
+        assert.equal(text('Innstilt', 'Imefutwa'), 'Imefutwa');
+        assert.equal(text('Vis meg', 'Nionyeshe', 'Mahali nilipo'), 'Mahali nilipo');
+        await assert.rejects(readOrigin({getCurrentPosition: (_, fail) => fail({code:1})}), /Ruhusu Kyss/);
         globalThis.document.documentElement.lang = 'nn';
         assert.equal(modeName('Buss'), 'Buss');
         await assert.rejects(readOrigin(null), /Denne nettlesaren/);

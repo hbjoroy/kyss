@@ -196,7 +196,7 @@ kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
     appearance: none;
     border: none;
     border-radius: 20px;
-    padding: 0 16px;
+    padding: 0 clamp(8px, 3vw, 16px);
     min-height: 40px;
     font: inherit;
     font-size: .86rem;
@@ -204,8 +204,8 @@ kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
     color: var(--text-secondary);
     cursor: pointer;
 }
-@media (max-width: 360px) {
-    .language-choice button { padding-inline: 10px; }
+@media (max-width: 340px) {
+    .language-choice button { padding-inline: 7px; }
 }
 .language-choice button[aria-pressed="true"] {
     background: var(--surface);
