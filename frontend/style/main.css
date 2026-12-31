@@ -238,6 +238,9 @@ main { padding: 12px 17px; }
 .next-departure strong { font-size: 1.15rem; letter-spacing: -.02em; color: var(--text); }
 .next-departure small, .next-departure .empty-time { color: var(--text-secondary); font-size: .8rem; }
 .next-departure .warning { color: var(--delayed); }
+.here-favourite { text-align: left; }
+.here-favourite:disabled { opacity: 1; }
+.here-favourite .next-departure { justify-items: center; white-space: nowrap; font-size: .8rem; }
 .editing .next-departure, .editing .fav-icon { display: none; }
 .edit-controls { display: flex; gap: 2px; padding-right: 6px; }
 .edit-controls .danger { color: var(--error); }
@@ -600,6 +603,10 @@ main { padding: 12px 17px; }
     border-radius: var(--radius);
 }
 .trip-summary { position: relative; }
+.trip-tradeoff {
+    background: #e6f6f0; color: #075c4c; margin: 0;
+    padding: 7px 15px; font-size: .81rem; font-weight: 600; line-height: 1.35;
+}
 .trip-summary:hover { background: #fafdff; }
 .summary-action { display: block; width: 100%; text-align: left; }
 .summary-action::before { position: absolute; inset: 0; content: ""; z-index: 2; border-radius: var(--radius); }
@@ -632,7 +639,7 @@ main { padding: 12px 17px; }
     font-size: .84rem; color: var(--text-secondary); overflow-wrap: anywhere;
 }
 .trip-subtitle svg { margin-left: auto; flex: none; }
-.timetable { font-weight: 600; }
+.timetable { font-weight: 600; white-space: nowrap; }
 .bulletin, .road-info {
     background: #fff4dd; color: #713f05; border-radius: 12px;
     padding: 10px 14px; font-size: .89rem; line-height: 1.4; overflow-wrap: anywhere;

@@ -48,14 +48,14 @@ impl London {
                 ("useRealTimeLiveArrivals", "true"),
                 ("calcOneDirection", "true"),
                 ("alternativeWalking", "false"),
+                ("includeAlternativeRoutes", "true"),
                 ("applyHtmlMarkup", "false"),
             ];
             if req.bus_only {
                 params.push(("mode", "bus"));
             }
-            let data: Value = self
-                .fetch(&format!("Journey/JourneyResults/{from}/to/{to}"), &params)
-                .await?;
+            let path = format!("Journey/JourneyResults/{from}/to/{to}");
+            let data: Value = self.fetch(&path, &params).await?;
             if data.get("toLocationDisambiguation").is_some()
                 || data.get("fromLocationDisambiguation").is_some()
             {
@@ -66,6 +66,29 @@ impl London {
             let mut result = parse(&data, req.include_geometry)?;
             if req.bus_only {
                 result.trip_patterns.retain(bus_trip);
+            }
+            result.prioritise();
+            // For complex public stop-to-stop trips, try one targeted query
+            // within the existing rate budget. A GPS fix or street address
+            // must only be submitted once. Keep the primary answer on failure.
+            if matches!(&req.from,JourneyOrigin::Stop(id) if id.starts_with(STOP))
+                && req.to.starts_with(STOP)
+                && result
+                    .trip_patterns
+                    .first()
+                    .is_some_and(|t| t.changes() >= 2)
+            {
+                params.push(("journeyPreference", "leastinterchange"));
+                let extra = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    self.fetch::<Value>(&path, &params),
+                )
+                .await
+                .ok()
+                .flatten();
+                if let Some(more) = extra.and_then(|v| parse(&v, req.include_geometry)) {
+                    add_simpler(&mut result, more, req.bus_only);
+                }
             }
             Some(result)
         };
@@ -90,6 +113,29 @@ impl London {
     }
 }
 
+fn add_simpler(result: &mut JourneyResult, mut more: JourneyResult, bus_only: bool) {
+    let Some(current) = result.trip_patterns.first() else {
+        return;
+    };
+    let changes = current.changes();
+    more.prioritise();
+    if let Some(trip) = more.trip_patterns.into_iter().find(|t| {
+        t.changes() < changes
+            && TripPattern::rides(&t.legs) > 0
+            && (!bus_only || bus_trip(t))
+            && !t.legs.iter().any(|l| l.cancelled)
+            && !result.trip_patterns.iter().any(|existing| {
+                existing.start_time == t.start_time
+                    && existing.end_time == t.end_time
+                    && existing.changes() == t.changes()
+                    && !existing.legs.iter().any(|l| l.cancelled)
+            })
+    }) {
+        result.trip_patterns.push(trip);
+        result.prioritise();
+    }
+}
+
 fn bus_trip(trip: &TripPattern) -> bool {
     trip.legs.iter().any(|l| l.mode == TransportMode::Bus)
         && trip
@@ -100,7 +146,7 @@ fn bus_trip(trip: &TripPattern) -> bool {
 
 fn parse(data: &Value, geometry: bool) -> Option<JourneyResult> {
     let journeys = data.get("journeys")?.as_array()?;
-    let mut trip_patterns = journeys
+    let trip_patterns = journeys
         .iter()
         .filter_map(|j| {
             let legs = j["legs"]
@@ -122,7 +168,6 @@ fn parse(data: &Value, geometry: bool) -> Option<JourneyResult> {
     if !journeys.is_empty() && trip_patterns.is_empty() {
         return None;
     }
-    trip_patterns.sort_by_key(|j| DateTime::parse_from_rfc3339(&j.start_time).ok());
     Some(JourneyResult { trip_patterns })
 }
 fn mode(s: &str) -> TransportMode {
@@ -310,20 +355,59 @@ pub(super) fn encode(points: impl Iterator<Item = [f64; 2]>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn bus_filter_allows_walking_links_but_requires_a_bus() {
+    fn journey(modes: &[&str], end: u32) -> TripPattern {
         let leg = |mode: &str| {
             serde_json::json!({"mode":mode,"from_name":"A","to_name":"B",
         "from_lat":51.5,"from_lon":0.0,"to_lat":51.5,"to_lon":0.1,"expected_start":"12:00","expected_end":"12:01"})
         };
-        let allowed = |modes: Vec<&str>| {
-            bus_trip(&serde_json::from_value(serde_json::json!({
-            "start_time":"12:00", "end_time":"12:02","duration":120, "legs":modes.into_iter().map(leg).collect::<Vec<_>>()
-        })).unwrap())
+        serde_json::from_value(serde_json::json!({
+            "start_time":"2026-12-31T12:00:00Z", "end_time":format!("2026-12-31T12:{end:02}:00Z"),
+            "duration":end*60, "legs":modes.iter().copied().map(leg).collect::<Vec<_>>()
+        }))
+        .unwrap()
+    }
+    #[test]
+    fn bus_filter_allows_walking_links_but_requires_a_bus() {
+        assert!(bus_trip(&journey(&["foot", "bus", "foot"], 2)));
+        assert!(!bus_trip(&journey(&["foot"], 2)));
+        assert!(!bus_trip(&journey(&["bus", "metro"], 2)));
+    }
+    #[test]
+    fn supplement_respects_bus_mode_and_keeps_the_faster_option() {
+        let mut primary = JourneyResult {
+            trip_patterns: vec![journey(&["bus", "bus", "bus"], 30)],
         };
-        assert!(allowed(vec!["foot", "bus", "foot"]));
-        assert!(!allowed(vec!["foot"]));
-        assert!(!allowed(vec!["bus", "metro"]));
+        let mut cancelled = journey(&["bus"], 12);
+        cancelled.legs[0].cancelled = true;
+        let extra = JourneyResult {
+            trip_patterns: vec![
+                journey(&["metro"], 10),
+                journey(&["foot"], 11),
+                cancelled,
+                journey(&["bus", "bus"], 35),
+                journey(&["foot", "bus"], 40),
+            ],
+        };
+        add_simpler(&mut primary, extra, true);
+        assert_eq!(primary.trip_patterns.len(), 2);
+        assert_eq!(primary.fewer_changes(), Some((2, 600)));
+        assert!(primary.trip_patterns.iter().all(bus_trip));
+    }
+    #[test]
+    fn a_slower_direct_alternative_is_not_listed_twice() {
+        let direct = journey(&["bus"], 55);
+        let mut primary = JourneyResult {
+            trip_patterns: vec![journey(&["bus", "bus", "bus"], 30), direct.clone()],
+        };
+        add_simpler(
+            &mut primary,
+            JourneyResult {
+                trip_patterns: vec![direct],
+            },
+            true,
+        );
+        assert_eq!(primary.trip_patterns.len(), 2);
+        assert_eq!(primary.trip_patterns[0].changes(), 2);
     }
     #[test]
     fn tube_without_intermediate_times_keeps_names_and_disruptions() {

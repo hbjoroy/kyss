@@ -5,6 +5,30 @@ London for einingar med tidssona `Europe/London`. Manuelt val vert lagra per
 tidssone. Ein favoritt opnar alltid i sitt eige område. Kyss spør ikkje
 etter GPS-posisjon for å velje område.
 
+## Favorittar og reiseområde
+
+Framsida viser og hentar avgangar berre for det valde området. Du kan
+byte mellom Noreg og London på framsida og i søket. Området følgjer
+reisemålet, også for eldre favorittar og for «Her eg er». Når du flyttar
+ein favoritt, endrar du berre rekkjefølgja i det området.
+
+Områdeveljaren og filtreringa brukar same liste over støtta reiseområde.
+Når Aten får rutedata, legg vi til området med eiga tidssone og attkjenning
+av stopp-ID-ar. Lagringsformatet for favorittar kan vere uendra.
+
+## Reisetid og byte
+
+Kyss samanliknar venta framkomst med eit tillegg på seks minutt per byte.
+Tillegget gjeld berre sorteringa. Ved lik poengsum kjem reisa med færrast
+byte først. Gange til og mellom stopp tel ikkje som byte. Innstilte reiser
+kjem sist. Dersom tilrådinga inneber seinare framkomst, viser det første
+kortet kor mykje tid du brukar ekstra og kor mange byte du sparer.
+
+For London ber Kyss om alternative reiser frå TfL. Når det beste forslaget
+mellom to offentlege stopp har minst to byte, kan Kyss òg spørje etter ei
+reise med færre byte. Dette ekstra søket har ei tidsgrense på to sekund
+og blir hoppa over for posisjonar og adresser.
+
 ## Datakjelder
 
 [Transport for London](https://tfl.gov.uk/info-for/open-data-users) leverer
@@ -61,6 +85,14 @@ TfL planlegg London-reiser, Entur planlegg norske reiser. Posisjonen går
 ikkje i Kyss-lenkjer, favorittar, nylege stopp eller delt mellomlager.
 Ei måling eldre enn 30 sekund eller med uvisse over 250 m blir avvist.
 Vel krysset i Frå-feltet for å byte tilbake til eit fast stopp.
+
+Du kan lagre «Her eg er» frå søkeresultatet eller velje det i «Ny favoritt».
+Favoritten lagrar `"here"` som startval saman med reisemålet og valet av
+«Berre buss». Framsida viser «Finn reise» i staden for å hente avgangar
+frå ein ukjend posisjon. Eitt trykk på kortet hentar ein ny posisjon og
+søkjer i området til reisemålet. Ei lenkje til favoritten eller omlasting
+av søkesida fyller berre ut skjemaet. Faste favorittar held fram med å
+vise neste avgang automatisk.
 
 ## Finn fram til haldeplassen
 

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+mod preference;
+
 // --- Stop ---
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -17,12 +19,39 @@ pub struct Stop {
 
 // --- Trip Type (user-saved search) ---
 
+/// A saved origin is a choice, never a device fix. Fixed origins keep
+/// their original on-disk Stop representation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum FavouriteOrigin {
+    #[serde(rename = "here")]
+    Here,
+    #[serde(untagged)]
+    Stop(Stop),
+}
+
+impl FavouriteOrigin {
+    pub fn selected(here: bool, stop: Option<Stop>) -> Option<Self> {
+        if here {
+            Some(Self::Here)
+        } else {
+            stop.map(Self::Stop)
+        }
+    }
+
+    pub fn stop(&self) -> Option<&Stop> {
+        match self {
+            Self::Here => None,
+            Self::Stop(stop) => Some(stop),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TripType {
     pub id: String,
     pub name: String,
     pub icon: String,
-    pub from_stop: Stop,
+    pub from_stop: FavouriteOrigin,
     pub to_stop: Stop,
     pub line_preferences: Vec<LinePreference>,
     #[serde(default)]
@@ -358,6 +387,64 @@ impl Default for AppData {
             time_periods: TimePeriod::defaults(),
             min_transfer_minutes: DEFAULT_MIN_TRANSFER_MINUTES,
             recent_stops: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod favourite_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn old_stops_and_current_position_survive_in_the_same_storage() {
+        let from = json!({"id":"NSR:StopPlace:123","name":"Byparken","lat":60.39,"lon":5.32,
+                          "category":null,"quay_id":null});
+        let old = json!({"id":"1","icon":"🚌","name":"Jobb","from_stop":from,
+                         "to_stop":{"id":"NSR:StopPlace:456","name":"Wergeland","lat":60.35,"lon":5.34},
+                         "line_preferences":[]});
+        let mut data: AppData =
+            serde_json::from_value(json!({"version":1,"trip_types":[old]})).unwrap();
+        let original = data.trip_types[0].clone();
+        assert!(!original.bus_only);
+        let fixed = original.from_stop.stop().cloned().unwrap();
+        let dynamic = TripType {
+            id: "2".into(),
+            name: "Til hotellet".into(),
+            bus_only: true,
+            from_stop: FavouriteOrigin::selected(true, Some(fixed)).unwrap(),
+            to_stop: Stop {
+                id: "TFL:Stop:490G00013556:1013556".into(),
+                name: "Sherbrooke Road".into(),
+                lat: 51.48,
+                lon: -0.21,
+                category: Some("bus".into()),
+                quay_id: None,
+            },
+            ..original.clone()
+        };
+        data.trip_types.push(dynamic.clone());
+        let value = serde_json::to_value(&data).unwrap();
+        assert_eq!(value["trip_types"][0]["from_stop"], from);
+        assert_eq!(value["trip_types"][1]["from_stop"], "here");
+        assert_eq!(value["recent_stops"], json!([]));
+        let loaded: AppData = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.trip_types, vec![original, dynamic]);
+    }
+
+    #[test]
+    fn a_missing_stop_is_not_consent_to_use_location() {
+        assert_eq!(FavouriteOrigin::selected(false, None), None);
+        assert_eq!(
+            FavouriteOrigin::selected(true, None),
+            Some(FavouriteOrigin::Here)
+        );
+        for invalid in [
+            json!(null),
+            json!(""),
+            json!({"latitude":51.5,"longitude":-0.1}),
+        ] {
+            assert!(serde_json::from_value::<FavouriteOrigin>(invalid).is_err());
         }
     }
 }

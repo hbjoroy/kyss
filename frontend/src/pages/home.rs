@@ -1,4 +1,8 @@
-use crate::components::{icon::Icon, trip_type_card::TripTypeCard};
+use crate::components::{
+    area::{Area, AreaSwitch, Attribution},
+    icon::Icon,
+    trip_type_card::TripTypeCard,
+};
 use crate::storage::AppDataSignal;
 use leptos::prelude::*;
 
@@ -6,20 +10,34 @@ use leptos::prelude::*;
 pub fn HomePage() -> impl IntoView {
     let app = expect_context::<AppDataSignal>();
     let editing = RwSignal::new(false);
-    let has_trips = move || app.data.with(|d| !d.trip_types.is_empty());
+    let area = RwSignal::new(Area::start("", None));
+    // A phone can cross time zones while the home page is in the background.
+    let focus = window_event_listener(leptos::ev::focus, move |_| {
+        let selected = Area::start("", None);
+        if area.get_untracked() != selected {
+            editing.set(false);
+            area.set(selected);
+        }
+    });
+    on_cleanup(move || focus.remove());
+    // Filter before mounting cards so hidden areas never poll departures.
+    let visible = Memo::new(move |_| {
+        let selected = area.get();
+        app.data.with(|d| {
+            d.trip_types
+                .iter()
+                .filter(|t| selected.contains(t))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+    let has_trips = move || visible.with(|trips| !trips.is_empty());
 
     view! {
-        <Show when=has_trips fallback=|| view! {
-            <section class="welcome">
-                <h1>"Finn ei reise"</h1>
-                <p>"Lagre ei reise som favoritt for å sjå neste avgang her."</p>
-                <a class="btn btn-primary" href="/search"><Icon name="search" />"Søk etter ei reise"</a>
-                <a class="text-button" href="/trip-type/new">"+ Ny favoritt"</a>
-            </section>
-        }>
-            <section>
-                <div class="row-heading">
-                    <h1>"Favorittar"</h1>
+        <section>
+            <div class="row-heading">
+                <h1>{move ||if app.data.with(|d|d.trip_types.is_empty()) {"Finn ei reise"} else {"Favorittar"}}</h1>
+                <Show when=has_trips>
                     <button class="text-button" on:click=move |_| editing.update(|v| *v = !*v)>
                         {move || if editing.get() {
                             view!{ <Icon name="check" />"Ferdig" }
@@ -27,9 +45,22 @@ pub fn HomePage() -> impl IntoView {
                             view!{ <Icon name="edit" />"Rediger" }
                         }}
                     </button>
+                </Show>
+            </div>
+            <AreaSwitch area=area on_change=Callback::new(move |_| editing.set(false)) />
+            <Show when=has_trips fallback=move ||view!{
+                <div class="welcome">
+                    <p>{move ||if app.data.with(|d|d.trip_types.is_empty()) {
+                        "Lagre ei reise som favoritt for å sjå neste avgang her.".to_owned()
+                    } else {
+                        format!("Du har ingen favorittar i {} enno.",area.get().label())
+                    }}</p>
+                    <a class="btn btn-primary" href="/search"><Icon name="search" />"Søk etter ei reise"</a>
+                    <a class="text-button" href="/trip-type/new">"+ Ny favoritt"</a>
                 </div>
+            }>
                 <div class="favourites">
-                    <For each=move || app.data.with(|d| d.trip_types.clone())
+                    <For each=move ||visible.get()
                         key=|trip| trip.id.clone()
                         children=move |trip| view! { <TripTypeCard trip_type=trip editing=editing /> }
                     />
@@ -38,8 +69,8 @@ pub fn HomePage() -> impl IntoView {
                     <a class="text-button new-favourite" href="/trip-type/new">"+ Ny favoritt"</a>
                 </Show>
                 <a href="/search" class="btn other-search"><Icon name="search" />"Søk etter ei anna reise"</a>
-            </section>
-        </Show>
-        <Show when=move ||app.data.with(|d|d.trip_types.iter().any(|t|kyss_shared::london::endpoint(&t.from_stop.id)))><crate::components::area::Attribution/></Show>
+            </Show>
+        </section>
+        <Show when=move ||area.get()==Area::London && has_trips()><Attribution/></Show>
     }
 }

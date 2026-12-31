@@ -1,6 +1,6 @@
-use crate::components::area::{Area, AreaPicker, Attribution, BusChoice};
+use crate::components::area::{Area, AreaPicker, Attribution, BusChoice, FavouritePositionNote};
 use crate::components::transit::{Navigation, Page};
-use kyss_shared::{JourneyOrigin, JourneyResult, Stop, TripType};
+use kyss_shared::{FavouriteOrigin, JourneyOrigin, JourneyResult, Stop, TripType};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::{use_navigate, use_query_map};
@@ -27,19 +27,33 @@ pub fn SearchPage() -> impl IntoView {
     let query_map = use_query_map().get_untracked();
 
     let initial_from_name = query_map.get("from_name").unwrap_or_default();
-    let initial_to_name = query_map.get("to_name").unwrap_or_default();
     let initial_from_id = query_map.get("from").unwrap_or_default();
-    let initial_to_id = query_map.get("to").unwrap_or_default();
-    let area = RwSignal::new(Area::start(
-        &initial_from_id,
-        query_map.get("area").as_deref(),
-    ));
     let trip_type_id = query_map.get("trip_type_id").unwrap_or_default();
 
     let app_data = expect_context::<AppDataSignal>();
     let active = app_data
         .data
         .with_untracked(|d| d.trip_types.iter().find(|t| t.id == trip_type_id).cloned());
+    let opened_here = app_data.take_here(&trip_type_id);
+    let saved_here = active.as_ref().filter(|trip| {
+        trip.from_stop == FavouriteOrigin::Here
+            && initial_from_id.is_empty()
+            && query_map.get("to").is_none()
+    });
+    let (initial_to_id, initial_to_name, initial_area) = match saved_here {
+        Some(trip) => (
+            trip.to_stop.id.clone(),
+            trip.to_stop.name.clone(),
+            Area::of(&trip.to_stop.id),
+        ),
+        None => (
+            query_map.get("to").unwrap_or_default(),
+            query_map.get("to_name").unwrap_or_default(),
+            Area::start(&initial_from_id, query_map.get("area").as_deref()),
+        ),
+    };
+    let area = RwSignal::new(initial_area);
+    let here = RwSignal::new(saved_here.is_some());
 
     // Keep the original stop metadata for a saved route. Links without a saved
     // favourite supply only stop IDs and labels.
@@ -61,7 +75,7 @@ pub fn SearchPage() -> impl IntoView {
     let from_stop = initial_stop(
         &initial_from_id,
         &initial_from_name,
-        active.as_ref().map(|t| &t.from_stop),
+        active.as_ref().and_then(|t| t.from_stop.stop()),
     );
     let to_stop = initial_stop(
         &initial_to_id,
@@ -87,8 +101,6 @@ pub fn SearchPage() -> impl IntoView {
     let selected_time = RwSignal::new(linked_time);
     let min_transfer = RwSignal::new(app_data.data.get_untracked().min_transfer_minutes);
 
-    // A device origin is a choice for this search only, never a Stop.
-    let here = RwSignal::new(false);
     let accuracy = RwSignal::new(None::<u32>);
     let generation = StoredValue::new(0u32);
     let state = RwSignal::new(Search::Editing);
@@ -167,7 +179,9 @@ pub fn SearchPage() -> impl IntoView {
         });
     };
 
-    if !initial_from_id.is_empty() && !initial_to_id.is_empty() {
+    if (!initial_from_id.is_empty() || (here.get_untracked() && opened_here))
+        && !initial_to_id.is_empty()
+    {
         do_search();
     }
 
@@ -190,7 +204,13 @@ pub fn SearchPage() -> impl IntoView {
         active_trip_type.with_value(|active| {
             active.as_ref().is_some_and(|trip| {
                 only_bus() == trip.bus_only
-                    && from_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.from_stop.id))
+                    && match &trip.from_stop {
+                        FavouriteOrigin::Here => here.get(),
+                        FavouriteOrigin::Stop(saved) => {
+                            !here.get()
+                                && from_stop.with(|s| s.as_ref().is_some_and(|s| s.id == saved.id))
+                        }
+                    }
                     && to_stop.with(|s| s.as_ref().is_some_and(|s| s.id == trip.to_stop.id))
             })
         })
@@ -210,14 +230,14 @@ pub fn SearchPage() -> impl IntoView {
         <div class="search-page">
             <div class="row-heading search-nav">
                 <a class="text-button" href="/"><Icon name="back" />"Framsida"</a>
-                <Show when=move || !editing() && !here.get() && !unchanged()>
+                <Show when=move || !editing() && !unchanged()>
                     <button class="text-button" on:click=move |_|save_open.update(|v|*v = !*v)>
                         <Icon name="star" />{move || if save_open.get() { "Lukk" } else { "Lagre" }}
                     </button>
                 </Show>
             </div>
             <div class="search-form" hidden=move || !editing()>
-                <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display time=selected_time />
+                <AreaPicker area=area here=here from=from_stop to=to_stop origin=from_display destination=to_display time=selected_time />
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
                         <StopSearch area=area bus_only=bus_only label="Frå" here=here selection=from_stop display_value=from_display opposite_stop=to_stop />
@@ -281,7 +301,7 @@ pub fn SearchPage() -> impl IntoView {
                     </div>
                 </div>
                 <Show when=move || save_open.get()>
-                    <SaveFavourite from=from_stop to=to_stop bus_only=only_bus() active=active_trip_type open=save_open />
+                    <SaveFavourite here=here.get() from=from_stop to=to_stop bus_only=only_bus() active=active_trip_type open=save_open />
                 </Show>
                 <Show when=move ||area.get()==Area::London>
                     <p class="area-note">{move ||if only_bus() {"Berre buss · London-tid · Trykk på eit stopp for sanntid"}else{"London-tid · Trykk på eit stopp for sanntid"}}</p>
@@ -330,6 +350,7 @@ fn Endpoint(stop: RwSignal<Option<Stop>>, name: RwSignal<String>) -> impl IntoVi
 
 #[component]
 fn SaveFavourite(
+    here: bool,
     from: RwSignal<Option<Stop>>,
     to: RwSignal<Option<Stop>>,
     active: StoredValue<Option<TripType>>,
@@ -337,13 +358,19 @@ fn SaveFavourite(
     open: RwSignal<bool>,
 ) -> impl IntoView {
     let app = expect_context::<AppDataSignal>();
+    let london = to.with_untracked(|stop| {
+        stop.as_ref()
+            .is_some_and(|s| kyss_shared::london::endpoint(&s.id))
+    });
     let name = RwSignal::new(String::new());
     let icon = RwSignal::new("🚌".to_owned());
     let navigate = use_navigate();
     let submit = move |replace: bool| {
-        let (Some(from), Some(to)) = (from.get_untracked(), to.get_untracked()) else {
+        let origin = FavouriteOrigin::selected(here, from.get_untracked());
+        let (Some(from), Some(to)) = (origin, to.get_untracked()) else {
             return;
         };
+        let saved_area = Area::of(&to.id);
         if replace {
             let Some(old) = active.get_value() else {
                 return;
@@ -371,13 +398,15 @@ fn SaveFavourite(
             };
             app.data.update(|d| d.trip_types.push(trip));
         }
+        saved_area.remember();
         navigate("/", Default::default());
     };
     let replace = submit.clone();
     view! {
         <div class="save-form">
             <label for="fav-name">"Ny favoritt"</label>
-            <input class="save-name-input" id="fav-name" placeholder="Til dømes «Til jobb»" bind:value=name />
+            <input class="save-name-input" id="fav-name" placeholder=if here {"Til dømes «Til hotellet»"} else {"Til dømes «Til jobb»"} bind:value=name />
+            {here.then(||view!{<FavouritePositionNote london=london />})}
             <IconPicker icon=icon />
             <div class="save-actions">
                 <button class="btn btn-primary" disabled=move ||name.get().trim().is_empty()

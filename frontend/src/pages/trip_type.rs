@@ -1,6 +1,6 @@
-use crate::components::area::{Area, AreaPicker, Attribution, BusChoice};
+use crate::components::area::{Area, AreaPicker, Attribution, BusChoice, FavouritePositionNote};
 use crate::components::icon::IconPicker;
-use kyss_shared::Stop;
+use kyss_shared::{FavouriteOrigin, Stop};
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 use wasm_bindgen::JsCast;
@@ -13,6 +13,7 @@ pub fn TripTypeNewPage() -> impl IntoView {
     let app_data = expect_context::<AppDataSignal>();
     let area = RwSignal::new(Area::start("", None));
     let bus_only = RwSignal::new(false);
+    let here = RwSignal::new(false);
     let navigate = use_navigate();
 
     let name = RwSignal::new(String::new());
@@ -22,7 +23,7 @@ pub fn TripTypeNewPage() -> impl IntoView {
 
     let save = move |_| {
         let n = name.get().trim().to_owned();
-        let from = from_stop.get();
+        let from = FavouriteOrigin::selected(here.get_untracked(), from_stop.get_untracked());
         let to = to_stop.get();
         if let (Some(from), Some(to)) = (from, to)
             && !n.is_empty()
@@ -39,6 +40,7 @@ pub fn TripTypeNewPage() -> impl IntoView {
             app_data.data.update(|d| {
                 d.trip_types.push(tt);
             });
+            area.get_untracked().remember();
             navigate("/", Default::default());
         }
     };
@@ -47,7 +49,9 @@ pub fn TripTypeNewPage() -> impl IntoView {
     let to_display = RwSignal::new(String::new());
 
     let invalid = move || {
-        name.get().trim().is_empty() || from_stop.get().is_none() || to_stop.get().is_none()
+        name.get().trim().is_empty()
+            || (!here.get() && from_stop.with(Option::is_none))
+            || to_stop.with(Option::is_none)
     };
 
     view! {
@@ -70,9 +74,10 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 <label>"Ikon"</label>
                 <IconPicker icon=icon />
             </div>
-            <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display />
-            <StopSearch area=area bus_only=bus_only opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
+            <AreaPicker area=area here=here from=from_stop to=to_stop origin=from_display destination=to_display />
+            <StopSearch area=area bus_only=bus_only here=here opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
             <StopSearch area=area bus_only=bus_only opposite_stop=from_stop label="Til" selection=to_stop display_value=to_display />
+            <Show when=move ||here.get()><FavouritePositionNote london=area.get()==Area::London /></Show>
             <BusChoice area=area bus_only=bus_only />
             <Show when=move ||area.get()==Area::London><Attribution/></Show>
             <div class="form-actions">

@@ -70,6 +70,7 @@ async fn norway(
         .plan_journey(req)
         .await
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    result.prioritise();
     if traffic {
         roads.enrich(&mut result).await;
         if !map {

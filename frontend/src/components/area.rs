@@ -2,7 +2,7 @@ use chrono_tz::{
     Europe::{London, Oslo},
     Tz,
 };
-use kyss_shared::{Stop, london};
+use kyss_shared::{Stop, TripType, london};
 use leptos::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,8 @@ fn device_zone() -> String {
         .unwrap_or_default()
 }
 impl Area {
+    const ALL: [Self; 2] = [Self::Norway, Self::London];
+
     pub fn start(id: &str, query: Option<&str>) -> Self {
         if !id.is_empty() {
             return Self::of(id);
@@ -33,11 +35,27 @@ impl Area {
             .ok()
             .flatten()
             .and_then(|s| s.get_item(&format!("kyss.area.{zone}")).ok().flatten());
-        match query.or(saved.as_deref()) {
-            Some("london") => Self::London,
-            Some("no") => Self::Norway,
-            _ if zone == "Europe/London" => Self::London,
-            _ => Self::Norway,
+        Self::preferred(&zone, query.or(saved.as_deref()))
+    }
+    fn preferred(zone: &str, choice: Option<&str>) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|a| Some(a.key()) == choice)
+            .or_else(|| Self::ALL.into_iter().find(|a| a.zone().name() == zone))
+            .unwrap_or(Self::Norway)
+    }
+    pub fn remember(self) {
+        if let Ok(Some(storage)) = window().local_storage() {
+            let _ = storage.set_item(&format!("kyss.area.{}", device_zone()), self.key());
+        }
+    }
+    pub fn contains(self, trip: &TripType) -> bool {
+        Self::of(&trip.to_stop.id) == self
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Norway => "Noreg",
+            Self::London => "London",
         }
     }
     pub fn of(id: &str) -> Self {
@@ -62,36 +80,55 @@ impl Area {
 }
 
 #[component]
+pub fn AreaSwitch(area: RwSignal<Area>, on_change: Callback<Area>) -> impl IntoView {
+    let header = expect_context::<HeaderArea>().0;
+    Effect::new(move |_| header.set(area.get()));
+    view! {
+        <div class="area-picker" role="group" aria-label="Reiseområde">
+            {Area::ALL.into_iter().map(move |next|view!{
+                <button type="button" aria-pressed=move ||(area.get()==next).to_string()
+                    on:click=move |_|{
+                        next.remember();
+                        if next != area.get_untracked() {
+                            on_change.run(next);
+                            area.set(next);
+                        }
+                    }>{next.label()}</button>
+            }).collect_view()}
+        </div>
+    }
+}
+
+#[component]
 pub fn AreaPicker(
     area: RwSignal<Area>,
+    here: RwSignal<bool>,
     from: RwSignal<Option<Stop>>,
     to: RwSignal<Option<Stop>>,
     origin: RwSignal<String>,
     destination: RwSignal<String>,
     #[prop(optional)] time: Option<RwSignal<Option<String>>>,
 ) -> impl IntoView {
-    let header = expect_context::<HeaderArea>().0;
-    Effect::new(move |_| header.set(area.get()));
-    let change = move |next: Area| {
-        if next != area.get_untracked() {
-            from.set(None);
-            to.set(None);
-            origin.set(String::new());
-            destination.set(String::new());
-            if let Some(time) = time {
-                time.set(None)
-            }
-            area.set(next);
+    let change = Callback::new(move |_: Area| {
+        here.set(false);
+        from.set(None);
+        to.set(None);
+        origin.set(String::new());
+        destination.set(String::new());
+        if let Some(time) = time {
+            time.set(None)
         }
-        if let Ok(Some(storage)) = window().local_storage() {
-            let _ = storage.set_item(&format!("kyss.area.{}", device_zone()), next.key());
-        }
-    };
+    });
+    view! { <AreaSwitch area=area on_change=change /> }
+}
+
+#[component]
+pub fn FavouritePositionNote(london: bool) -> impl IntoView {
+    let provider = if london { "TfL" } else { "Entur" };
     view! {
-        <div class="area-picker" role="group" aria-label="Reiseområde">
-            <button type="button" aria-pressed=move ||(area.get()==Area::Norway).to_string() on:click=move |_|change(Area::Norway)>"Noreg"</button>
-            <button type="button" aria-pressed=move ||(area.get()==Area::London).to_string() on:click=move |_|change(Area::London)>"London"</button>
-        </div>
+        <p class="position-note">
+            {format!("Når du opnar favoritten, deler Kyss posisjonen din med {provider} éin gong.")}
+        </p>
     }
 }
 
@@ -115,5 +152,23 @@ pub fn Attribution() -> impl IntoView {
             <p>"Contains OS data © Crown copyright and database rights 2016. Geomni UK Map data © and database rights [2019]."</p>
             <a href="https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service" target="_blank" rel="noreferrer">"Vilkår for TfL-data"</a>
         </details>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn area_follows_device_time_zone_until_overridden() {
+        for area in Area::ALL {
+            assert_eq!(Area::preferred(area.zone().name(), None), area);
+            assert_eq!(Area::preferred("UTC", Some(area.key())), area);
+        }
+        assert_eq!(Area::preferred("Europe/London", Some("no")), Area::Norway);
+        assert_eq!(
+            Area::preferred("Europe/London", Some("unknown")),
+            Area::London
+        );
     }
 }

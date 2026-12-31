@@ -1,11 +1,13 @@
 use crate::app::Clock;
+use crate::components::area::Area;
 use crate::components::icon::{FavouriteIcon, Icon};
 use crate::journey::{Connection, Departure, DepartureNote, JourneyScope, fetch_journey};
 use crate::storage::AppDataSignal;
 use gloo_timers::future::TimeoutFuture;
-use kyss_shared::TripType;
+use kyss_shared::{FavouriteOrigin, TripType};
 use leptos::prelude::*;
 use leptos::task::spawn_local_scoped_with_cancellation;
+use leptos_router::hooks::use_navigate;
 
 enum Preview {
     Loading,
@@ -88,14 +90,29 @@ fn NextDeparture(from: String, to: String, minimum: u32, bus_only: bool) -> impl
 
 fn link(trip: &TripType) -> String {
     use urlencoding::encode;
+    let Some(from) = trip.from_stop.stop() else {
+        return format!("/search?trip_type_id={}", encode(&trip.id));
+    };
     format!(
         "/search?from={}&to={}&from_name={}&to_name={}&trip_type_id={}",
-        encode(&trip.from_stop.id),
+        encode(&from.id),
         encode(&trip.to_stop.id),
-        encode(&trip.from_stop.name),
+        encode(&from.name),
         encode(&trip.to_stop.name),
         encode(&trip.id)
     )
+}
+
+// Resolve visible neighbours back to their original slots, keeping the
+// user's other areas untouched even when the saved list is interleaved.
+fn slots(trips: &[TripType], area: Area, id: &str) -> (Option<usize>, Vec<usize>) {
+    let indices = trips
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| area.contains(t).then_some(i))
+        .collect::<Vec<_>>();
+    let index = indices.iter().position(|&i| trips[i].id == id);
+    (index, indices)
 }
 
 #[component]
@@ -104,71 +121,86 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
     let href = link(&trip_type);
     let from = trip_type.from_stop;
     let to = trip_type.to_stop;
+    let origin = from.stop().map_or("Her eg er", |s| s.name.as_str());
     let short = |name: &str| name.split(',').next().unwrap_or_default().to_owned();
     let bus_only = trip_type.bus_only;
-    let region = if bus_only {
-        "London · Buss · "
-    } else if kyss_shared::london::endpoint(&from.id) {
-        "London · "
-    } else {
-        ""
-    };
-    let route = format!("{region}{} → {}", short(&from.name), short(&to.name));
+    let area = Area::of(&to.id);
+    let mode = if bus_only { "Buss · " } else { "" };
+    let route = format!("{mode}{} → {}", short(origin), short(&to.name));
     let id = trip_type.id;
+    let open_id = id.clone();
     let name = trip_type.name;
     let icon = trip_type.icon;
     let minimum = app.data.with_untracked(|d| d.min_transfer_minutes);
-    let index = Memo::new(move |_| {
-        app.data.with(|d| {
-            (
-                d.trip_types.iter().position(|t| t.id == id),
-                d.trip_types.len(),
-            )
-        })
-    });
+    let index = Memo::new(move |_| app.data.with(|d| slots(&d.trip_types, area, &id)));
     let shift = move |step| {
-        let (Some(i), len) = index.get_untracked() else {
+        let (Some(i), indices) = index.get_untracked() else {
             return;
         };
-        if let Some(j) = i.checked_add_signed(step).filter(|&j| j < len) {
-            app.data.update(|d| d.trip_types.swap(i, j));
+        if let Some(j) = i.checked_add_signed(step).filter(|&j| j < indices.len()) {
+            app.data
+                .update(|d| d.trip_types.swap(indices[i], indices[j]));
         }
     };
     let confirm = RwSignal::new(false);
     let remove = move |_| {
-        if let (Some(i), len) = index.get_untracked() {
-            if len == 1 {
+        if let (Some(i), indices) = index.get_untracked() {
+            if indices.len() == 1 {
                 editing.set(false);
             }
             app.data.update(|d| {
-                d.trip_types.remove(i);
+                d.trip_types.remove(indices[i]);
             });
         }
     };
-    let title = format!("{} → {}", from.name, to.name);
+    let title = format!("{} → {}", origin, to.name);
     let up = format!("Flytt {name} opp");
     let down = format!("Flytt {name} ned");
     let delete = format!("Fjern {name} frå favorittane");
     let edit = move || editing.get();
 
+    let label = view! {
+        <FavouriteIcon name=icon />
+        <span class="fav-label">
+            <strong>{name}</strong>
+            <span>{route}</span>
+        </span>
+    };
+    let card = match from {
+        FavouriteOrigin::Stop(stop) => view! {
+            <a class="fav-tap" href=move || (!edit()).then(||href.clone()) title=title>
+                {label}
+                <NextDeparture from=stop.id to=to.id minimum=minimum bus_only=bus_only />
+            </a>
+        }
+        .into_any(),
+        FavouriteOrigin::Here => {
+            // No periodic preview: location is requested only by this tap.
+            let navigate = use_navigate();
+            view! {
+                <button type="button" class="fav-tap here-favourite" disabled=edit title=title
+                    on:click=move |_| {
+                        app.open_here(open_id.clone());
+                        navigate(&href,Default::default());
+                    }>
+                    {label}
+                    <span class="next-departure"><Icon name="locate" />"Finn reise"</span>
+                </button>
+            }
+            .into_any()
+        }
+    };
     view! {
         <div class="fav-card" class:editing=edit>
-            <a class="fav-tap" href=move || (!edit()).then(||href.clone()) title=title>
-                <FavouriteIcon name=icon />
-                <span class="fav-label">
-                    <strong>{name}</strong>
-                    <span>{route}</span>
-                </span>
-                <NextDeparture from=from.id to=to.id minimum=minimum bus_only=bus_only />
-            </a>
+            {card}
             <Show when=edit>
                 <div class="edit-controls">
                     <Show when=move || confirm.get() fallback={
                         let (up,down,delete)=(up.clone(),down.clone(),delete.clone());
                         move || view! {
-                            <button disabled=move || index.get().0 == Some(0) aria-label=up.clone()
+                            <button disabled=move || index.with(|(i,_)| *i == Some(0)) aria-label=up.clone()
                                 on:click=move |_| shift(-1)><Icon name="up" /></button>
-                            <button disabled=move || index.with(|(i,n)| i.is_none_or(|i|i+1>=*n)) aria-label=down.clone()
+                            <button disabled=move || index.with(|(i,slots)| i.is_none_or(|i|i+1>=slots.len())) aria-label=down.clone()
                                 on:click=move |_| shift(1)><Icon name="down" /></button>
                             <button aria-label=delete.clone() on:click=move |_| confirm.set(true)><Icon name="remove" /></button>
                         }
@@ -179,5 +211,47 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
                 </div>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_uses_only_destinations_in_the_active_area() {
+        let trip = |id: &str, to: &str| {
+            let to_stop = kyss_shared::Stop {
+                id: to.into(),
+                name: to.into(),
+                lat: 0.,
+                lon: 0.,
+                category: None,
+                quay_id: None,
+            };
+            TripType {
+                id: id.into(),
+                name: id.into(),
+                icon: String::new(),
+                from_stop: FavouriteOrigin::Here,
+                to_stop,
+                line_preferences: vec![],
+                bus_only: false,
+            }
+        };
+        let mut trips = vec![
+            trip("uk1", "TFL:Address:example"),
+            trip("no1", "NSR:StopPlace:1"),
+            trip("uk2", "TFL:Stop:example"),
+            trip("no2", "NSR:StopPlace:2"),
+        ];
+        trips[2].from_stop = FavouriteOrigin::Stop(trips[0].to_stop.clone());
+        let (pos, indices) = slots(&trips, Area::London, "uk2");
+        assert_eq!(pos, Some(1));
+        assert_eq!(indices, [0, 2]);
+        trips.swap(indices[0], indices[1]);
+        assert_eq!(slots(&trips, Area::London, "uk2").0, Some(0));
+        assert_eq!(slots(&trips, Area::Norway, "no2"), (Some(1), vec![1, 3]));
+        assert_eq!(slots(&trips, Area::London, "no1").0, None);
     }
 }

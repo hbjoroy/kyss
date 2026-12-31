@@ -8,6 +8,9 @@ const MAX_RECENT_STOPS: usize = 10;
 #[derive(Clone, Copy)]
 pub struct AppDataSignal {
     pub data: RwSignal<AppData>,
+    // Only a tap on the home card starts a location search. A URL, reload
+    // or history navigation may prefill the form but cannot grant that intent.
+    opened_here: StoredValue<Option<String>>,
 }
 
 impl AppDataSignal {
@@ -21,7 +24,20 @@ impl AppDataSignal {
             save_to_storage(&current);
         });
 
-        Self { data }
+        Self {
+            data,
+            opened_here: StoredValue::new(None),
+        }
+    }
+
+    pub fn open_here(&self, id: String) {
+        self.opened_here.set_value(Some(id));
+    }
+
+    pub fn take_here(&self, id: &str) -> bool {
+        let opened = self.opened_here.get_value();
+        self.opened_here.set_value(None);
+        opened.as_deref() == Some(id)
     }
 
     /// Add a stop to the recent stops cache (move to top if already present, cap at 10).
@@ -50,7 +66,9 @@ fn load_from_storage() -> Option<AppData> {
 
 fn save_to_storage(data: &AppData) {
     let Some(window) = window() else { return };
-    let Some(Ok(Some(storage))) = Some(window.local_storage()) else { return };
+    let Some(Ok(Some(storage))) = Some(window.local_storage()) else {
+        return;
+    };
     if let Ok(json) = serde_json::to_string(data) {
         let _ = storage.set_item(STORAGE_KEY, &json);
     }

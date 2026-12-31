@@ -61,6 +61,19 @@ pub fn JourneyResults(result: JourneyResult, stops: Option<(String, String)>) ->
     let (board, expired) = observe(stops);
     let shared = StoredValue::new(common_notices(&result.trip_patterns));
     let empty = result.trip_patterns.is_empty();
+    let tradeoff = result.fewer_changes().map(|(changes, extra)| {
+        let delay = if extra < 60 {
+            "under 1 min".to_owned()
+        } else {
+            duration(extra)
+        };
+        let saved = if changes == 1 {
+            "eitt byte færre".to_owned()
+        } else {
+            format!("{changes} færre byte")
+        };
+        format!("Tilrådd · {saved} · fram {delay} seinare")
+    });
     let roads = road_reports(&result.trip_patterns);
     view! {
         <Show when=move || expired.get()>
@@ -71,8 +84,8 @@ pub fn JourneyResults(result: JourneyResult, stops: Option<(String, String)>) ->
         {shared.get_value().into_iter().map(|n|bulletin(n,||false)).collect_view()}
         {empty.then(||view!{<p class="no-results">"Ingen reiser funne. Prøv ei anna tid."</p>})}
         <div class="journey-results">
-            {result.trip_patterns.into_iter().map(|pattern| view! {
-                <TripPatternCard pattern=pattern board=board shared=shared />
+            {result.trip_patterns.into_iter().enumerate().map(|(i,pattern)| view! {
+                <TripPatternCard pattern=pattern board=board shared=shared tradeoff=tradeoff.clone().filter(|_| i==0) />
             }).collect_view()}
         </div>
     }
@@ -99,6 +112,7 @@ fn TripPatternCard(
     pattern: TripPattern,
     board: Board,
     shared: StoredValue<Vec<Notice>>,
+    tradeoff: Option<String>,
 ) -> impl IntoView {
     let clock = expect_context::<Clock>();
     let expanded = RwSignal::new(false);
@@ -265,8 +279,16 @@ fn TripPatternCard(
         }
         list
     });
+    let outdated = move || {
+        cancelled()
+            || times.with(|t| {
+                timestamp(&t.start).is_none_or(|start| start < clock.0.get())
+                    || pattern.with_value(|p| p.end_time != t.end)
+            })
+    };
     view! {
         <article class="trip-pattern" class:is-cancelled=cancelled>
+            {tradeoff.map(|text|view!{<p class="trip-tradeoff" hidden=outdated>{text}</p>})}
             <div class="trip-summary">
                 <button class="summary-action" aria-expanded=move || (expanded.get() && !cancelled()).to_string()
                 disabled=cancelled on:click=move |_| expanded.update(|open| *open = !*open)>

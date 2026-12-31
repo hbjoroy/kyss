@@ -15,7 +15,7 @@ pub fn StopSearch(
     #[prop(into)] label: String,
     selection: RwSignal<Option<Stop>>,
     display_value: RwSignal<String>,
-    /// Only the search origin can be a temporary device position.
+    /// Only the origin can be set to the device position.
     #[prop(optional)]
     here: Option<RwSignal<bool>>,
     /// The stop currently selected in the opposite field (to filter recents)
@@ -35,9 +35,6 @@ pub fn StopSearch(
     let error = RwSignal::new(false);
     Effect::new(move |_| {
         area.track();
-        if let Some(here) = here {
-            here.set(false);
-        }
         suggestions.set(vec![]);
         show_recents.set(false);
         show_suggestions.set(false);

@@ -28,14 +28,7 @@ fn AppHeader() -> impl IntoView {
     let compact = move || location.pathname.with(|path| path != "/");
     let clock = expect_context::<Clock>();
     let header_area = expect_context::<HeaderArea>().0;
-    let london = Memo::new(move |_| {
-        let area = if compact() {
-            header_area.get()
-        } else {
-            Area::start("", None)
-        };
-        area == Area::London
-    });
+    let london = Memo::new(move |_| header_area.get() == Area::London);
     let label = Memo::new(move |_| clock_label(clock.0.get()));
 
     view! {

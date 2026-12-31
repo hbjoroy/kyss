@@ -102,14 +102,12 @@ pub async fn fetch_journey(
     let json = JsFuture::from(response.json().map_err(|_| "Ugyldig svar")?)
         .await
         .map_err(|_| "Ingen reisedata. Prøv igjen.")?;
-    let mut result: JourneyResult =
+    let result: JourneyResult =
         serde_wasm_bindgen::from_value(json).map_err(|_| "Klarte ikkje lese avgangane.")?;
     if result.trip_patterns.is_empty() && has_address {
         return Err("Fann inga reise til eller frå adressa. Prøv fullt postnummer eller eit stopp i nærleiken.".into());
     }
-    result
-        .trip_patterns
-        .sort_by_cached_key(|p| timestamp(&p.start_time));
+    // The planner balances arrival time and transfers before limiting the list.
     Ok(result)
 }
 
@@ -152,11 +150,7 @@ pub enum Connection {
 
 impl Connection {
     pub fn between(legs: &[Leg]) -> Self {
-        match legs
-            .iter()
-            .filter(|l| l.mode != TransportMode::Foot)
-            .count()
-        {
+        match TripPattern::rides(legs) {
             0 => Self::Walk,
             1 => Self::Direct,
             n => Self::Changes(n - 1),
