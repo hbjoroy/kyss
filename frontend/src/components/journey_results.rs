@@ -8,12 +8,58 @@ use crate::journey::{
     Connection, Departure, Segment, duration, format_time, is_delayed, segments, timestamp,
     transfer_summary,
 };
-use kyss_shared::{JourneyResult, Leg, TransportMode, TripPattern};
+use kyss_shared::{JourneyResult, Leg, Notice, TransportMode, TripPattern};
 use leptos::prelude::*;
+
+fn london(trip: &TripPattern) -> bool {
+    trip.legs.iter().any(|l| {
+        l.from_id
+            .as_deref()
+            .is_some_and(|s| s.starts_with(kyss_shared::london::STOP))
+            || l.line
+                .as_ref()
+                .is_some_and(|l| l.id.starts_with(kyss_shared::london::LINE))
+    })
+}
+
+// TfL often repeats the same line status on every alternative. Keep the
+// original notices on each leg for the full journey.
+fn common_notices(trips: &[TripPattern]) -> Vec<Notice> {
+    let mut shared = Vec::new();
+    if let Some((first, rest)) = trips.split_first().filter(|(trip, _)| london(trip)) {
+        for notice in first.legs.iter().flat_map(|l| &l.notices) {
+            if !shared.contains(notice)
+                && rest
+                    .iter()
+                    .all(|t| t.legs.iter().any(|l| l.notices.contains(notice)))
+            {
+                shared.push(notice.clone());
+            }
+        }
+    }
+    shared
+}
+
+fn bulletin(notice: Notice, cancelled: impl Fn() -> bool + Send + Sync + 'static) -> impl IntoView {
+    let title = format!(
+        "Trafikkmelding{}",
+        notice
+            .published
+            .map(|t| format!(" · meldt {}", format_time(&t)))
+            .unwrap_or_default()
+    );
+    view! {
+        <div class="bulletin" class:cancelled=cancelled>
+            <strong>{title}</strong>
+            <span>{notice.text}</span>
+        </div>
+    }
+}
 
 #[component]
 pub fn JourneyResults(result: JourneyResult, stops: Option<(String, String)>) -> impl IntoView {
     let (board, expired) = observe(stops);
+    let shared = StoredValue::new(common_notices(&result.trip_patterns));
     let empty = result.trip_patterns.is_empty();
     let roads = road_reports(&result.trip_patterns);
     view! {
@@ -22,10 +68,11 @@ pub fn JourneyResults(result: JourneyResult, stops: Option<(String, String)>) ->
         </Show>
         <BoardHighlights board=board trips=result.trip_patterns.clone() />
         {roads}
+        {shared.get_value().into_iter().map(|n|bulletin(n,||false)).collect_view()}
         {empty.then(||view!{<p class="no-results">"Ingen reiser funne. Prøv ei anna tid."</p>})}
         <div class="journey-results">
             {result.trip_patterns.into_iter().map(|pattern| view! {
-                <TripPatternCard pattern=pattern board=board />
+                <TripPatternCard pattern=pattern board=board shared=shared />
             }).collect_view()}
         </div>
     }
@@ -48,10 +95,15 @@ fn line_label(leg: &Leg) -> String {
 }
 
 #[component]
-fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
+fn TripPatternCard(
+    pattern: TripPattern,
+    board: Board,
+    shared: StoredValue<Vec<Notice>>,
+) -> impl IntoView {
     let clock = expect_context::<Clock>();
     let expanded = RwSignal::new(false);
     let full_trip = expect_context::<FullTripViewSignal>();
+    let is_london = london(&pattern);
     let connection = Connection::between(&pattern.legs);
     let track = segments(&pattern)
         .into_iter()
@@ -155,10 +207,13 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
     });
     let notices = Memo::new(move |_| {
         let mut list = pattern.with_value(|p| {
-            p.legs
-                .iter()
-                .flat_map(|leg| leg.notices.clone())
-                .collect::<Vec<_>>()
+            let mut items = Vec::new();
+            for n in p.legs.iter().flat_map(|leg| &leg.notices) {
+                if !items.contains(n) && !shared.with_value(|common| common.contains(n)) {
+                    items.push(n.clone());
+                }
+            }
+            items
         });
         if let Some(call) = live.get() {
             for n in call.notices {
@@ -184,7 +239,7 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
                 <span class="trip-notes">
                     <span>{left}</span>
                     <span>{move ||times.with(|t|t.duration.clone())}</span>
-                    <span class="lines">{lines}</span>
+                    <span class="lines" class:london-lines=is_london>{lines}</span>
                 </span>
                 <span class="trip-subtitle">
                     {move ||times.with(|t|t.delay.clone()).map(|d|view!{<span class="delayed">{d}</span>})}
@@ -193,12 +248,7 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
                     <Icon name="chevron" />
                 </span>
             </div>
-            {move ||notices.get().into_iter().map(|notice|view!{
-                <div class="bulletin" class:cancelled=cancelled>
-                    <strong>"Trafikkmelding"{notice.published.map(|t|format!(" · meldt {}",format_time(&t)))}</strong>
-                    <span>{notice.text}</span>
-                </div>
-            }).collect_view()}
+            {move ||notices.get().into_iter().map(|n|bulletin(n,cancelled)).collect_view()}
             {move || (expanded.get() && !cancelled()).then(|| view! {
                 <div class="trip-detail-section">
                     <div class="route-tools">
@@ -207,7 +257,13 @@ fn TripPatternCard(pattern: TripPattern, board: Board) -> impl IntoView {
                         </button>
                         <span>"Bruk to fingrar på kartet"</span>
                     </div>
-                    <RouteDetailView pattern=pattern.get_value() />
+                    <RouteDetailView pattern={
+                        let mut detail = pattern.get_value();
+                        if is_london {
+                            for l in &mut detail.legs { l.notices.clear(); }
+                        }
+                        detail
+                    } />
                 </div>
             })}
         </article>

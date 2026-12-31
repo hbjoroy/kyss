@@ -1,3 +1,5 @@
+use crate::components::area::Area;
+use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 use kyss_shared::TimePeriod;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -6,11 +8,16 @@ use crate::storage::AppDataSignal;
 
 /// Returns the selected ISO-8601 datetime string, or None for "now".
 #[component]
-pub fn TimePicker(selected_time: RwSignal<Option<String>>) -> impl IntoView {
+pub fn TimePicker(area: Area, selected_time: RwSignal<Option<String>>) -> impl IntoView {
     let app_data = expect_context::<AppDataSignal>();
     let active_period = RwSignal::new(Option::<String>::None);
     let show_adjust = RwSignal::new(false);
-    let time_value = RwSignal::new(current_hhmm());
+    let time_value = RwSignal::new(
+        now()
+            .with_timezone(&area.zone())
+            .format("%H:%M")
+            .to_string(),
+    );
 
     // "Now" is the default
     let select_now = move |_| {
@@ -24,7 +31,7 @@ pub fn TimePicker(selected_time: RwSignal<Option<String>>) -> impl IntoView {
         let input: web_sys::HtmlInputElement = target.dyn_into().unwrap();
         let val = input.value();
         time_value.set(val.clone());
-        selected_time.set(Some(hhmm_to_iso(&val)));
+        selected_time.set(next_time(&val, area, now()));
         // Clear period highlight if time drifts outside the active period
         if let Some(pid) = active_period.get_untracked() {
             let periods = app_data.data.get_untracked().time_periods;
@@ -65,7 +72,7 @@ pub fn TimePicker(selected_time: RwSignal<Option<String>>) -> impl IntoView {
                                 class:active=move || active_period.get().as_deref() == Some(&pid)
                                 on:click=move |_| {
                                     time_value.set(start.clone());
-                                    selected_time.set(Some(hhmm_to_iso(&start)));
+                                    selected_time.set(next_time(&start,area,now()));
                                     active_period.set(Some(pid2.clone()));
                                     show_adjust.set(true);
                                 }
@@ -106,57 +113,46 @@ pub fn TimePicker(selected_time: RwSignal<Option<String>>) -> impl IntoView {
     }
 }
 
-fn current_hhmm() -> String {
-    let date = js_sys::Date::new_0();
-    format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
+fn now() -> DateTime<Utc> {
+    DateTime::from_timestamp_millis(js_sys::Date::now() as i64).unwrap_or_default()
 }
-
-fn hhmm_to_iso(hhmm: &str) -> String {
-    let date = js_sys::Date::new_0();
-    let year = date.get_full_year();
-    let month = date.get_month() + 1;
-    let day = date.get_date();
-
-    // Parse HH:MM
-    let parts: Vec<&str> = hhmm.split(':').collect();
-    let (hour, min) = if parts.len() >= 2 {
-        (
-            parts[0].parse::<u32>().unwrap_or(0),
-            parts[1].parse::<u32>().unwrap_or(0),
-        )
-    } else {
-        (0, 0)
-    };
-
-    // If the chosen time has already passed today, use tomorrow
-    let now_mins = date.get_hours() * 60 + date.get_minutes();
-    let chosen_mins = hour * 60 + min;
-
-    let (y, m, d) = if chosen_mins < now_mins {
-        // Use tomorrow
-        let tomorrow =
-            js_sys::Date::new_with_year_month_day(year, date.get_month() as i32, day as i32 + 1);
-        (
-            tomorrow.get_full_year(),
-            tomorrow.get_month() + 1,
-            tomorrow.get_date(),
-        )
-    } else {
-        (year, month, day)
-    };
-
-    // Get timezone offset in ±HH:MM format
-    let offset_mins = date.get_timezone_offset() as i32;
-    let offset_sign = if offset_mins <= 0 { "+" } else { "-" };
-    let offset_h = offset_mins.unsigned_abs() / 60;
-    let offset_m = offset_mins.unsigned_abs() % 60;
-
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:00{}{:02}:{:02}",
-        y, m, d, hour, min, offset_sign, offset_h, offset_m
-    )
+fn next_time(hhmm: &str, area: Area, now: DateTime<Utc>) -> Option<String> {
+    let zone = area.zone();
+    let day = now.with_timezone(&zone).date_naive();
+    let time = NaiveTime::parse_from_str(hhmm, "%H:%M").ok()?;
+    for date in [day, day.succ_opt()?] {
+        let local = date.and_time(time);
+        // Resolve the next real occurrence across clock changes.
+        let candidates = zone.from_local_datetime(&local);
+        for t in [candidates.earliest(), candidates.latest()]
+            .into_iter()
+            .flatten()
+        {
+            if t.timestamp() + 60 > now.timestamp() {
+                return Some(t.to_rfc3339());
+            }
+        }
+    }
+    None
 }
 
 fn time_in_period(hhmm: &str, period: &TimePeriod) -> bool {
     hhmm >= period.start.as_str() && hhmm <= period.end.as_str()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_departure_when_planning_from_another_country() {
+        let now = "2026-06-01T11:00:00Z".parse().unwrap();
+        assert_eq!(
+            next_time("12:30", Area::London, now).unwrap(),
+            "2026-06-01T12:30:00+01:00"
+        );
+        assert_eq!(
+            next_time("12:30", Area::Norway, now).unwrap(),
+            "2026-06-02T12:30:00+02:00"
+        );
+    }
 }

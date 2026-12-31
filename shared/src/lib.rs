@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Stop {
-    /// NSR StopPlace ID, e.g. "NSR:StopPlace:59872"
+    /// NSR StopPlace or TfL NaPTAN ID with optional journey planner code.
     pub id: String,
     pub name: String,
     pub lat: f64,
@@ -230,6 +230,7 @@ impl std::fmt::Display for TransportMode {
     }
 }
 
+pub mod london;
 pub mod transit;
 
 // --- Local storage wrapper ---

@@ -1,3 +1,4 @@
+use crate::components::area::{Area, AreaPicker, Attribution};
 use crate::components::icon::IconPicker;
 use kyss_shared::Stop;
 use leptos::prelude::*;
@@ -10,6 +11,7 @@ use crate::storage::AppDataSignal;
 #[component]
 pub fn TripTypeNewPage() -> impl IntoView {
     let app_data = expect_context::<AppDataSignal>();
+    let area = RwSignal::new(Area::start("", None));
     let navigate = use_navigate();
 
     let name = RwSignal::new(String::new());
@@ -66,8 +68,10 @@ pub fn TripTypeNewPage() -> impl IntoView {
                 <label>"Ikon"</label>
                 <IconPicker icon=icon />
             </div>
-            <StopSearch label="Frå" selection=from_stop display_value=from_display />
-            <StopSearch label="Til" selection=to_stop display_value=to_display />
+            <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display />
+            <StopSearch area=area opposite_stop=to_stop label="Frå" selection=from_stop display_value=from_display />
+            <StopSearch area=area opposite_stop=from_stop label="Til" selection=to_stop display_value=to_display />
+            <Show when=move ||area.get()==Area::London><Attribution/></Show>
             <div class="form-actions">
                 <button class="btn btn-primary" disabled=invalid on:click=save>"Lagre"</button>
                 <a href="/" class="btn btn-secondary">"Avbryt"</a>

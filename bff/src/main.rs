@@ -1,4 +1,5 @@
 mod entur;
+mod london;
 mod routes;
 mod traffic;
 
@@ -16,8 +17,8 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(3001);
 
-    let dist_dir = std::env::var("FRONTEND_DIST_DIR")
-        .unwrap_or_else(|_| "../frontend/dist".to_string());
+    let dist_dir =
+        std::env::var("FRONTEND_DIST_DIR").unwrap_or_else(|_| "../frontend/dist".to_string());
 
     let entur_client = entur::EnturClient::new();
 
@@ -40,7 +41,11 @@ async fn main() {
         .fallback_service(frontend)
         .layer(cors);
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let ip = std::env::var("LISTEN_IP")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(std::net::Ipv4Addr::UNSPECIFIED);
+    let addr = SocketAddr::from((ip, port));
     tracing::info!("BFF listening on {}", addr);
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();

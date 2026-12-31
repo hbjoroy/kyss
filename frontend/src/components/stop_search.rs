@@ -1,3 +1,4 @@
+use super::area::Area;
 use kyss_shared::Stop;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -9,6 +10,7 @@ const API_BASE: &str = "/api";
 
 #[component]
 pub fn StopSearch(
+    area: RwSignal<Area>,
     #[prop(into)] label: String,
     selection: RwSignal<Option<Stop>>,
     display_value: RwSignal<String>,
@@ -25,12 +27,25 @@ pub fn StopSearch(
     let has_typed = RwSignal::new(false);
     let app_data = expect_context::<AppDataSignal>();
 
+    let error = RwSignal::new(false);
+    Effect::new(move |_| {
+        area.track();
+        suggestions.set(vec![]);
+        show_recents.set(false);
+        show_suggestions.set(false);
+        has_typed.set(false);
+        error.set(false);
+    });
+    let focused = RwSignal::new(false);
     let on_input = move |ev: web_sys::Event| {
         let target = ev.target().unwrap();
         let input: web_sys::HtmlInputElement = target.dyn_into().unwrap();
         let val = input.value();
         input_value.set(val.clone());
         selection.set(None);
+        let current_area = area.get_untracked();
+        show_suggestions.set(false);
+        error.set(false);
         has_typed.set(true);
         show_recents.set(false);
 
@@ -39,7 +54,7 @@ pub fn StopSearch(
             web_sys::window().unwrap().clear_timeout_with_handle(handle);
         }
 
-        if val.len() < 2 {
+        if val.trim().chars().count() < 2 {
             suggestions.set(vec![]);
             show_suggestions.set(false);
             return;
@@ -50,16 +65,28 @@ pub fn StopSearch(
             let val = val.clone();
             let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
                 spawn_local(async move {
-                    let response = fetch_stops(&val).await;
+                    if area.try_get_untracked() != Some(current_area)
+                        || input_value.try_get_untracked().as_ref() != Some(&val)
+                    {
+                        return;
+                    }
+                    let response = fetch_stops(&val, current_area).await;
+                    if area.try_get_untracked() != Some(current_area)
+                        || selection.try_get_untracked().flatten().is_some()
+                    {
+                        return;
+                    }
                     if input_value.try_get_untracked().as_ref() != Some(&val) {
                         return;
                     }
                     match response {
                         Ok(stops) => {
                             suggestions.set(stops);
-                            show_suggestions.set(true);
+                            show_suggestions.set(focused.get_untracked());
                         }
                         Err(_) => {
+                            error.set(true);
+                            show_suggestions.set(focused.get_untracked());
                             suggestions.set(vec![]);
                         }
                     }
@@ -79,6 +106,7 @@ pub fn StopSearch(
     };
 
     let on_focus = move |_| {
+        focused.set(true);
         if selection.get_untracked().is_some() {
             return;
         }
@@ -94,6 +122,7 @@ pub fn StopSearch(
     };
 
     let on_blur = move |_| {
+        focused.set(false);
         // Small delay to allow mousedown on items to fire first
         let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
             show_recents.try_set(false);
@@ -122,7 +151,7 @@ pub fn StopSearch(
         let exclude_id = opposite_stop.and_then(|sig| sig.get()).map(|s| s.id);
         recents
             .into_iter()
-            .filter(|s| exclude_id.as_ref() != Some(&s.id))
+            .filter(|s| Area::of(&s.id) == area.get() && exclude_id.as_ref() != Some(&s.id))
             .collect::<Vec<_>>()
     };
 
@@ -136,7 +165,7 @@ pub fn StopSearch(
                 on:input=on_input
                 on:focus=on_focus
                 on:blur=on_blur
-                placeholder="Søk etter stoppestad …"
+                placeholder=move ||if area.get()==Area::London{"Søk etter stopp i London …"}else{"Søk etter stoppestad …"}
                 autocomplete="off"
             />
             <Show when=move || show_recents.get() && !filtered_recents().is_empty()>
@@ -162,9 +191,19 @@ pub fn StopSearch(
             </Show>
             <Show when=move || show_suggestions.get()>
                 <ul class="suggestions">
+                    <Show when=move ||suggestions.with(Vec::is_empty)>
+                        <li class="suggestion-item" role="status">{move || if error.get(){"Klarte ikkje hente stopp. Prøv igjen."}else{"Ingen treff"}}</li>
+                    </Show>
                     {move || {
                         suggestions.get().into_iter().map(|stop| {
                             let name = stop.name.clone();
+                            let category=if area.get()==Area::London {
+                                match stop.category.as_deref(){
+                                    Some("tube")=>"Tube",Some("bus")=>"Buss",Some("dlr")=>"DLR",Some("overground")=>"Overground",
+                                    Some("national-rail")=>"Tog",Some("elizabeth-line")=>"Elizabeth",Some("tram")=>"Trikk",
+                                    Some("river-bus")=>"Båt",_=>""
+                                }
+                            }else{""};
                             let stop_clone = stop.clone();
                             view! {
                                 <li
@@ -174,6 +213,7 @@ pub fn StopSearch(
                                     }
                                 >
                                     <span class="stop-name">{name}</span>
+                                    {(!category.is_empty()).then(||view!{<small class="stop-mode">{category}</small>})}
                                 </li>
                             }
                         }).collect_view()
@@ -184,8 +224,13 @@ pub fn StopSearch(
     }
 }
 
-async fn fetch_stops(query: &str) -> Result<Vec<Stop>, String> {
-    let url = format!("{}/stops/search?q={}", API_BASE, urlencoding::encode(query));
+async fn fetch_stops(query: &str, area: Area) -> Result<Vec<Stop>, String> {
+    let url = format!(
+        "{}/stops/search?q={}&area={}",
+        API_BASE,
+        urlencoding::encode(query),
+        area.key()
+    );
 
     let window = web_sys::window().unwrap();
     let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(&url))

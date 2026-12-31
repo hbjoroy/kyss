@@ -81,16 +81,18 @@ pub(super) fn day(date: &str) -> String {
         .unwrap_or_default()
 }
 
-fn stops(pattern: &Pattern) -> impl IntoView + use<> {
+pub(super) fn stops(
+    stops: &[kyss_shared::transit::Place],
+    path: Option<&str>,
+) -> impl IntoView + use<> {
     let nav = expect_context::<Navigation>();
     let ready = RwSignal::new(false);
     let selected = RwSignal::new(None::<String>);
-    let route=pattern.path.as_ref().filter(|p|!p.is_empty()).map(|path|{
-        serde_json::json!([{"walk":false,"path":path,"stops":pattern.stops.iter().map(|p|p.point).collect::<Vec<_>>()}]).to_string()
+    let route=path.filter(|p|!p.is_empty()).map(|path|{
+        serde_json::json!([{"walk":false,"path":path,"stops":stops.iter().map(|p|p.point).collect::<Vec<_>>()}]).to_string()
     });
-    let ids =
-        serde_json::json!(pattern.stops.iter().map(|s| &s.id).collect::<Vec<_>>()).to_string();
-    let buttons=pattern.stops.iter().enumerate().map(|(i,s)|{
+    let ids = serde_json::json!(stops.iter().map(|s| &s.id).collect::<Vec<_>>()).to_string();
+    let buttons=stops.iter().enumerate().map(|(i,s)|{
         let point=format!("{},{}",s.point[0],s.point[1]);
         let compare=point.clone();
         let page=Page::Stop(s.id.clone());
@@ -192,7 +194,7 @@ pub(super) fn LineView(
                 </div>
                 {move ||data.with(|value|{
                     let p=value.as_ref()?.as_ref()?.patterns.get(variant.get())?;
-                    Some(if show_times.get(){times(&date,p,&journey).into_any()}else{stops(p).into_any()})
+                    Some(if show_times.get(){times(&date,p,&journey).into_any()}else{stops(&p.stops,p.path.as_deref()).into_any()})
                 })}
             })}
         }.into_any()

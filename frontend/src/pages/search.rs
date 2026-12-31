@@ -1,3 +1,4 @@
+use crate::components::area::{Area, AreaPicker, Attribution};
 use crate::components::transit::{Navigation, Page};
 use kyss_shared::{JourneyResult, Stop, TripType};
 use leptos::prelude::*;
@@ -28,6 +29,10 @@ pub fn SearchPage() -> impl IntoView {
     let initial_to_name = query_map.get("to_name").unwrap_or_default();
     let initial_from_id = query_map.get("from").unwrap_or_default();
     let initial_to_id = query_map.get("to").unwrap_or_default();
+    let area = RwSignal::new(Area::start(
+        &initial_from_id,
+        query_map.get("area").as_deref(),
+    ));
     let trip_type_id = query_map.get("trip_type_id").unwrap_or_default();
 
     let app_data = expect_context::<AppDataSignal>();
@@ -152,17 +157,28 @@ pub fn SearchPage() -> impl IntoView {
                 </Show>
             </div>
             <div class="search-form" hidden=move || !editing()>
+                <AreaPicker area=area from=from_stop to=to_stop origin=from_display destination=to_display time=selected_time />
                 <div class="stop-fields">
                     <div class="stop-fields-inputs">
-                        <StopSearch label="Frå" selection=from_stop display_value=from_display opposite_stop=to_stop />
-                        <StopSearch label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
+                        <StopSearch area=area label="Frå" selection=from_stop display_value=from_display opposite_stop=to_stop />
+                        <StopSearch area=area label="Til" selection=to_stop display_value=to_display opposite_stop=from_stop />
                     </div>
                     <button class="swap-btn" on:click=swap_stops disabled=move || !can_search() aria-label="Snu reisa">
                         <Icon name="swap" />
                     </button>
                 </div>
-                <TimePicker selected_time=selected_time />
-                <TransferGap min_transfer=min_transfer />
+                {move || (area.get()==Area::London && to_stop.with(Option::is_none))
+                    .then(||from_stop.get()).flatten().map(|stop|view!{
+                        <button type="button" class="text-button live-board" on:click=move |_|nav.open(Page::Stop(stop.id.clone()))>
+                            "Sjå sanntid frå "{stop.name}
+                        </button>
+                    })}
+                {move ||view!{<TimePicker selected_time=selected_time area=area.get() />}}
+                <Show when=move ||area.get()==Area::Norway fallback=||view!{
+                    <p class="area-note">"London-tid · TfL reknar ut bytetida"</p>
+                }>
+                    <TransferGap min_transfer=min_transfer />
+                </Show>
                 <button class="btn btn-primary search-btn" on:click=move |_|do_search() disabled=move || !can_search()>
                     "Vis avgangar"
                 </button>
@@ -195,6 +211,9 @@ pub fn SearchPage() -> impl IntoView {
                 <Show when=move || save_open.get()>
                     <SaveFavourite from=from_stop to=to_stop active=active_trip_type open=save_open />
                 </Show>
+                <Show when=move ||area.get()==Area::London>
+                    <p class="area-note">"London-tid · Trykk på eit stopp for sanntid"</p>
+                </Show>
                 <div class="row-heading departure-heading">
                     <span>{move || selected_time.get()
                         .and_then(|iso| chrono::DateTime::parse_from_rfc3339(&iso).ok())
@@ -214,12 +233,13 @@ pub fn SearchPage() -> impl IntoView {
                 Search::Loading => view! { <p role="status" class="no-results">"Hentar avgangar …"</p> }.into_any(),
                 Search::Error(err) => view! { <p role="alert" class="error-message">{err.clone()}</p> }.into_any(),
                 Search::Results(result) => {
-                    let stops = if selected_time.get_untracked().is_none() {
+                    let stops = if area.get_untracked()==Area::Norway && selected_time.get_untracked().is_none() {
                         from_stop.get_untracked().zip(to_stop.get_untracked()).map(|(from,to)|(from.id,to.id))
                     } else { None };
                     view! { <JourneyResults result=result.clone() stops=stops /> }.into_any()
                 },
             })}
+            <Show when=move ||area.get()==Area::London><Attribution/></Show>
         </div>
     }
 }

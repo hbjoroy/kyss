@@ -97,7 +97,12 @@ pub fn TripTypeCard(trip_type: TripType, editing: RwSignal<bool>) -> impl IntoVi
     let from = trip_type.from_stop;
     let to = trip_type.to_stop;
     let short = |name: &str| name.split(',').next().unwrap_or_default().to_owned();
-    let route = format!("{} → {}", short(&from.name), short(&to.name));
+    let region = if from.id.starts_with(kyss_shared::london::STOP) {
+        "London · "
+    } else {
+        ""
+    };
+    let route = format!("{region}{} → {}", short(&from.name), short(&to.name));
     let id = trip_type.id;
     let name = trip_type.name;
     let icon = trip_type.icon;

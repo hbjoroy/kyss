@@ -1,3 +1,4 @@
+pub mod area;
 pub mod icon;
 pub mod journey_results;
 pub mod route_detail;

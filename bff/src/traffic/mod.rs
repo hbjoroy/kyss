@@ -1,5 +1,5 @@
 //! Read-through caches only. No timer, persisted search history or subscriber list.
-mod geometry;
+pub(crate) mod geometry;
 pub mod roads;
 
 use serde::de::DeserializeOwned;

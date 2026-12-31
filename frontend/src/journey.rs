@@ -17,6 +17,9 @@ pub async fn fetch_journey(
     transfer_minutes: u32,
     scope: JourneyScope,
 ) -> Result<JourneyResult, String> {
+    if from.starts_with(kyss_shared::london::STOP) != to.starts_with(kyss_shared::london::STOP) {
+        return Err("Vel to stopp i same reiseområde.".into());
+    }
     let (count, include_geometry) = match scope {
         JourneyScope::Favourite => (3, false),
         JourneyScope::Search => (5, crate::components::route_map::map_enabled()),
@@ -53,9 +56,9 @@ pub async fn fetch_journey(
     }
     let json = JsFuture::from(response.json().map_err(|_| "Ugyldig svar")?)
         .await
-        .map_err(|_| "Ingen reisedata frå Entur. Prøv igjen.")?;
-    let mut result: JourneyResult = serde_wasm_bindgen::from_value(json)
-        .map_err(|_| "Klarte ikkje lese avgangane frå Entur.")?;
+        .map_err(|_| "Ingen reisedata. Prøv igjen.")?;
+    let mut result: JourneyResult =
+        serde_wasm_bindgen::from_value(json).map_err(|_| "Klarte ikkje lese avgangane.")?;
     result
         .trip_patterns
         .sort_by_cached_key(|p| timestamp(&p.start_time));

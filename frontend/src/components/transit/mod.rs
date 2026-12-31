@@ -1,6 +1,7 @@
 //! A fragment keeps the original search, scroll position and expanded card mounted.
 //! The browser's Back button retraces stop → bus → line just like the toolbar.
 mod line;
+mod london;
 mod run;
 mod station;
 pub use run::SelectedVisit;
@@ -16,6 +17,12 @@ use wasm_bindgen_futures::JsFuture;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     Stop(String),
+    LondonLine {
+        id: String,
+        from: String,
+        to: String,
+    },
+    LondonVehicle(String),
     Run {
         id: String,
         date: String,
@@ -31,6 +38,17 @@ pub enum Page {
 
 impl Page {
     pub fn line(leg: &Leg) -> Option<Self> {
+        if let Some(line) = leg
+            .line
+            .as_ref()
+            .filter(|l| l.id.starts_with(kyss_shared::london::LINE))
+        {
+            return Some(Self::LondonLine {
+                id: line.id.clone(),
+                from: leg.from_id.clone().unwrap_or_default(),
+                to: leg.to_id.clone().unwrap_or_default(),
+            });
+        }
         if !matches!(leg.mode, TransportMode::Bus | TransportMode::Coach) {
             return None;
         }
@@ -50,6 +68,13 @@ impl Page {
     }
     fn hash(&self) -> String {
         match self {
+            Self::LondonLine { id, from, to } => format!(
+                "#london/linje/{}/{}/{}",
+                encode(id),
+                encode(from),
+                encode(to)
+            ),
+            Self::LondonVehicle(key) => format!("#london/tur/{}", encode(key)),
             Self::Stop(stop) => format!("#stopp/{}", encode(stop)),
             Self::Run { id, date, index } => format!(
                 "#buss/{date}/{}/{}",
@@ -76,6 +101,12 @@ impl Page {
         };
         let day = |s: &str| s.parse::<chrono::NaiveDate>().ok().map(|n| n.to_string());
         match hash.split('/').collect::<Vec<_>>().as_slice() {
+            ["#london", "linje", id, a, b] => Some(Self::LondonLine {
+                id: field(id)?,
+                from: field(a).unwrap_or_default(),
+                to: field(b).unwrap_or_default(),
+            }),
+            ["#london", "tur", key] => Some(Self::LondonVehicle(field(key)?)),
             ["#stopp", id] => Some(Self::Stop(field(id)?)),
             ["#buss", date, id, i] => Some(Self::Run {
                 id: field(id)?,
@@ -98,6 +129,8 @@ impl Page {
     }
     fn title(&self) -> &'static str {
         match self {
+            Self::LondonLine { .. } => "Linje i London",
+            Self::LondonVehicle(_) => "Sanntid i London",
             Self::Stop(_) => "Haldeplass",
             Self::Run { .. } => "Bussavgang",
             Self::Line { .. } => "Busslinje",
@@ -234,6 +267,9 @@ pub fn Explorer() -> impl IntoView {
                 </div>
                 <div class="transit-content">
                     {match page{
+                        Page::LondonLine{id,from,to}=>view!{<london::RouteView id=id from=from to=to/>}.into_any(),
+                        Page::LondonVehicle(key)=>view!{<london::ArrivalView id=key vehicle=true/>}.into_any(),
+                        Page::Stop(id) if id.starts_with(kyss_shared::london::STOP)=>view!{<london::ArrivalView id=id vehicle=false/>}.into_any(),
                         Page::Stop(id)=>view!{<station::StationView id=id/>}.into_any(),
                         Page::Line{id,date,journey,departures}=>view!{<line::LineView id=id date=date journey=journey departures=departures/>}.into_any(),
                         Page::Run{id,date,index}=>view!{<run::RunView id=id date=date index=index/>}.into_any(),

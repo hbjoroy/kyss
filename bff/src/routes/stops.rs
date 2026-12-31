@@ -1,25 +1,35 @@
+use crate::entur::EnturClient;
 use axum::{
-    Router,
+    Json, Router,
     extract::{Query, State},
     routing::get,
-    Json,
 };
-use crate::entur::EnturClient;
 use kyss_shared::Stop;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub struct SearchParams {
     q: String,
+    area: Option<String>,
     lat: Option<f64>,
     lon: Option<f64>,
 }
 
 async fn search_stops(
+    axum::Extension(london): axum::Extension<std::sync::Arc<crate::london::London>>,
     State(entur): State<EnturClient>,
     Query(params): Query<SearchParams>,
-) -> Result<Json<Vec<Stop>>, String> {
-    let stops = entur.search_stops(&params.q, params.lat, params.lon).await?;
+) -> Result<Json<Vec<Stop>>, axum::http::StatusCode> {
+    use axum::http::StatusCode;
+    match params.area.as_deref() {
+        Some("london") => return london.search(&params.q).await.map(Json),
+        None | Some("no") => (),
+        _ => return Err(StatusCode::BAD_REQUEST),
+    }
+    let stops = entur
+        .search_stops(&params.q, params.lat, params.lon)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
     Ok(Json(stops))
 }
 

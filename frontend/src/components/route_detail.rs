@@ -256,12 +256,16 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
         let code = line.public_code.clone();
         let title = format!("Vis linje {code}");
         let head = leg.destination.clone().unwrap_or_else(|| line.name.clone());
-        let run = Page::run(&leg).unwrap();
+        let action = if let Some(run) = Page::run(&leg) {
+            view!{<button class="timeline-line-label run-link" on:click=move |_|nav.open(run.clone())>
+                {head}<Icon name="chevron"/>
+            </button>}.into_any()
+        } else {
+            view! {<span class="timeline-line-label">{format!("Mot {head}")}</span>}.into_any()
+        };
         view!{
             <button class="line-chip" aria-label=title on:click=move |_|nav.open(page.clone())>{code}</button>
-            <button class="timeline-line-label run-link" on:click=move |_|nav.open(run.clone())>
-                {head}<Icon name="chevron"/>
-            </button>
+            {action}
         }.into_any()
     } else {
         view!{<span class="timeline-mode-icon">{leg.mode.to_string()}</span><span class="timeline-line-label">{line_label}</span>}.into_any()
@@ -273,7 +277,10 @@ fn LegTimeline(leg: Leg, now: ReadSignal<i64>) -> impl IntoView {
     let arr_time = leg.expected_end.clone();
     let aimed_dep = leg.aimed_start.clone();
     let aimed_arr = leg.aimed_end.clone();
-    let eta = if !leg.cancelled && matches!(leg.mode, TransportMode::Bus | TransportMode::Coach) {
+    let eta = if leg.service_journey_id.is_some()
+        && !leg.cancelled
+        && matches!(leg.mode, TransportMode::Bus | TransportMode::Coach)
+    {
         let label = match leg.boarding.as_ref() {
             Some(b) if b.expected_arrival.is_some() && b.realtime => "Kjem",
             Some(b) if b.expected_arrival.is_some() => "Etter ruta",
@@ -385,7 +392,11 @@ fn TimelineStop(
     let point = position.map(|[lon, lat]| format!("{lon},{lat}"));
     let label = format!("Vis {name} på kartet");
     let time_ms = timestamp(&time).unwrap_or_default();
-    let time_display = format_time(&time);
+    let time_display = if time.is_empty() {
+        "·".to_owned()
+    } else {
+        format_time(&time)
+    };
 
     let delayed = is_delayed(aimed_time.as_deref(), &time);
     let aimed_display = if delayed {

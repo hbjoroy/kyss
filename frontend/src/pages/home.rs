@@ -40,5 +40,6 @@ pub fn HomePage() -> impl IntoView {
                 <a href="/search" class="btn other-search"><Icon name="search" />"Søk etter ei anna reise"</a>
             </section>
         </Show>
+        <Show when=move ||app.data.with(|d|d.trip_types.iter().any(|t|t.from_stop.id.starts_with(kyss_shared::london::STOP)))><crate::components::area::Attribution/></Show>
     }
 }

@@ -16,12 +16,22 @@ use std::sync::Arc;
 
 async fn plan_journey(
     State(entur): State<EnturClient>,
+    Extension(london): Extension<Arc<crate::london::London>>,
     Extension(roads): Extension<Roads>,
     Json(mut req): Json<JourneyRequest>,
-) -> Result<Json<JourneyResult>, String> {
+) -> Result<Json<JourneyResult>, StatusCode> {
+    let local = |s: &str| s.starts_with(kyss_shared::london::STOP);
+    match (local(&req.from), local(&req.to)) {
+        (true, true) => return london.plan(req).await.map(Json),
+        (false, false) => (),
+        _ => return Err(StatusCode::BAD_REQUEST),
+    }
     req.include_traffic &= stop_id(&req.from) && stop_id(&req.to);
     let (traffic, map) = (req.include_traffic, req.include_geometry);
-    let mut result = entur.plan_journey(req).await?;
+    let mut result = entur
+        .plan_journey(req)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
     if traffic {
         roads.enrich(&mut result).await;
         if !map {
