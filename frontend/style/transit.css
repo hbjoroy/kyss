@@ -216,6 +216,14 @@ kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
 
 .profile { text-align:center; margin-top:14px; }
 .profile > .text-button { font-size:.82rem; font-weight:500; }
+#profile-hint {
+    max-width: 38ch;
+    margin: 0 auto 12px;
+    color: var(--text-secondary);
+    font-size: .82rem;
+    line-height: 1.45;
+    text-wrap: balance;
+}
 .profile-box { margin-top:8px; text-align:left; background:#fff; padding:16px; border:1px solid #dce5f2; border-radius:16px; }
 .profile-box p { margin:6px 0; font-size:.93rem; line-height:1.48; }
 .profile-box small { color:#4a5c76; display:block; margin:6px 0 10px; line-height:1.45; }

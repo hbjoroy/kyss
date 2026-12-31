@@ -275,6 +275,7 @@ pub fn ProfilePanel() -> impl IntoView {
             .with(|s| s.as_ref().is_some_and(|p| p.profile.is_some()))
     };
     let connected = move || sync.last.with(Option::is_some);
+    let hint = move || msg::profile_hint().filter(|_| !connected());
     let stop = move || {
         disconnect();
         sync.last.set(None);
@@ -283,7 +284,9 @@ pub fn ProfilePanel() -> impl IntoView {
     };
     view! {
         <div class="profile">
-            <button class="text-button" aria-expanded=move||sync.open.get().to_string() on:click=move |_|{
+            <button class="text-button" aria-expanded=move||sync.open.get().to_string()
+                aria-describedby=move ||hint().map(|_|"profile-hint")
+                on:click=move |_|{
                 sync.open.update(|v|*v= !*v);
                 if sync.open.get_untracked(){sync.run(Action::Refresh)}
             }>{move||match status(){
@@ -294,6 +297,7 @@ pub fn ProfilePanel() -> impl IntoView {
                 Status::Login if connected()=>msg::reauth(),
                 _=>msg::profile()
             }}</button>
+            {move ||hint().map(|text| view! { <p id="profile-hint">{text}</p> })}
             <Show when=move||sync.open.get()>
               <div class="profile-box">
                 <strong>{move||sync.preview.with(|p|p.as_ref().map(|s|msg::profile_name(&s.name)).unwrap_or_else(||msg::bring_favourites().into()))}</strong>
