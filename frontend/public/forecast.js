@@ -105,8 +105,8 @@ export function trackEstimate(host, map, lib, signal, decode, locate, display, r
         const point = pointAt(path,prediction,now,progress);
         if (!point) return clear();
         progress = Math.max(progress,Math.min(1,1-(prediction.arrival_ms-now)/prediction.travel_ms));
-        const label = text('Om lag · ', 'Takriban · ') + active.code;
-        const tip = text('Estimert frå TfL · ', 'Makadirio ya TfL · ') + prediction.previous + ' → ' + prediction.next;
+        const label = text('Om lag · ', 'Takriban · ', 'Estimate · ') + active.code;
+        const tip = text('Estimert frå TfL · ', 'Makadirio ya TfL · ', 'Estimate ya TfL · ') + prediction.previous + ' → ' + prediction.next;
         if (!pin) {
             const node = document.createElement('div');
             node.className = 'vehicle-marker forecast-marker';
@@ -133,7 +133,7 @@ export function trackEstimate(host, map, lib, signal, decode, locate, display, r
             button.dataset.trip = active.id;
             button.textContent = label;
             button.title = tip;
-            button.setAttribute('aria-label', text('Følg buss ', 'Fuatilia basi ') + active.code + '. ' + tip);
+            button.setAttribute('aria-label', text('Følg buss ', 'Fuatilia basi ', 'Fuata bus ') + active.code + '. ' + tip);
             lastKey = key;
         }
         last = {id:active.id, point, estimated:true};

@@ -183,6 +183,9 @@ kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
 .forecast-map { position: relative; }
 .language-choice {
     width: fit-content;
+    max-width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
     display: flex;
     margin: 10px auto 16px;
     padding: 3px;
@@ -200,6 +203,9 @@ kyss-route-map[data-optional] button { font-size: .87rem; min-height: 40px; }
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
+}
+@media (max-width: 360px) {
+    .language-choice button { padding-inline: 10px; }
 }
 .language-choice button[aria-pressed="true"] {
     background: var(--surface);

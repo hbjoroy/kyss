@@ -172,14 +172,14 @@ export async function drawRoute(host, legs, signal) {
         <div class="route-canvas"></div>
         <div class="map-zoom">
             <button type="button" aria-label="${text('Zoom inn', 'Kuza')}">+</button>
-            <output aria-label="${text('Kartvisning', 'Mwonekano wa ramani')}">2D</output>
+            <output aria-label="${text('Kartvisning', 'Mwonekano wa ramani', 'View ya map')}">2D</output>
             <button type="button" aria-label="${text('Zoom ut', 'Punguza')}">−</button>
         </div>
         <div class="map-actions">
-            <button type="button" class="route-overview" hidden>${text('Heile ruta', 'Njia nzima')}</button>
+            <button type="button" class="route-overview" hidden>${text('Heile ruta', 'Njia nzima', 'Route yote')}</button>
         </div>
         <details class="map-credits">
-            <summary aria-label="${text('Kartkjelder', 'Vyanzo vya ramani')}" title="${text('Kartkjelder', 'Vyanzo vya ramani')}">i</summary>
+            <summary aria-label="${text('Kartkjelder', 'Vyanzo vya ramani', 'Data ya map')}" title="${text('Kartkjelder', 'Vyanzo vya ramani', 'Data ya map')}">i</summary>
             <div>
                 <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>
                 <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>
@@ -209,7 +209,7 @@ export async function drawRoute(host, legs, signal) {
         maxZoom: 19, maxPitch: 54, attributionControl: false, renderWorldCopies: false,
         locale: {
             'Map.Title': 'Rutekart',
-            'CooperativeGesturesHandler.MobileHelpText': text('Bruk to fingrar for å flytte kartet', 'Tumia vidole viwili kusogeza ramani'),
+            'CooperativeGesturesHandler.MobileHelpText': text('Bruk to fingrar for å flytte kartet', 'Tumia vidole viwili kusogeza ramani', 'Sogeza map na vidole viwili'),
             'CooperativeGesturesHandler.MacHelpText': text('Hald ⌘ og rull for å zoome', 'Shikilia ⌘ na usogeze gurudumu ili kukuza au kupunguza'),
             'CooperativeGesturesHandler.WindowsHelpText': text('Hald Ctrl og rull for å zoome', 'Shikilia Ctrl na usogeze gurudumu ili kukuza au kupunguza')
         },

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {upcoming, freshPositions} from '../public/vehicles.js';
-import {modeName} from '../public/map-language.js';
+import {modeName, text} from '../public/map-language.js';
 import {readOrigin, placeFocus} from '../src/origin.js';
 
 test('place bias needs permission and exposes only a coarse area', async () => {
@@ -189,6 +189,14 @@ test('map modes and location prompts follow the UI language without changing tri
         assert.equal(modeName('Metro'), 'Metro');
         await assert.rejects(readOrigin(null), /Kivinjari hiki/);
         await assert.rejects(readOrigin({getCurrentPosition: (_, fail) => fail({code:1})}), /Ruhusu Kyss/);
+        globalThis.document.documentElement.lang = 'sw-KE-x-sheng';
+        assert.equal(modeName('Buss'), 'Bus');
+        assert.equal(modeName('Bane'), 'Tram');
+        assert.equal(text('Innstilt', 'Imefutwa'), 'Imefutwa');
+        assert.equal(text('Vis meg', 'Nionyeshe', 'Niko wapi?'), 'Niko wapi?');
+        await assert.rejects(readOrigin({getCurrentPosition: (_, fail) => fail({code:1})}), /Ruhusu Kyss/);
+        globalThis.document.documentElement.lang = 'sw-KE';
+        assert.equal(modeName('Buss'), 'Basi');
         globalThis.document.documentElement.lang = 'nn';
         assert.equal(modeName('Buss'), 'Buss');
         await assert.rejects(readOrigin(null), /Denne nettlesaren/);

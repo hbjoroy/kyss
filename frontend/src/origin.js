@@ -23,7 +23,7 @@ export async function placeFocus(ask = false, nav = globalThis.navigator) {
 // starts the live map watch nor depends on the map, WebGL or a fast link.
 export function readOrigin(geo = globalThis.navigator?.geolocation) {
     return new Promise((resolve, reject) => {
-        const sw = globalThis.document?.documentElement?.lang === 'sw';
+        const sw = globalThis.document?.documentElement?.lang?.split('-')[0] === 'sw';
         if (!geo) return reject(sw ? 'Kivinjari hiki hakiwezi kupata mahali ulipo. Chagua kituo.' :
             'Denne nettlesaren kan ikkje finne posisjonen. Vel eit stopp.');
         geo.getCurrentPosition(({coords, timestamp}) => {
