@@ -151,15 +151,6 @@ pub fn notice(text: String) -> String {
     }
 }
 
-pub fn profile_hint() -> Option<&'static str> {
-    match ACTIVE.get() {
-        Language::Nynorsk => None,
-        Language::Kiswahili | Language::KiswahiliKenya => {
-            Some("Hifadhi safari na mipangilio yako ili uweze kuzitumia kwenye vifaa vingine.")
-        }
-    }
-}
-
 pub fn athens_status(status: &str) -> &str {
     match status {
         "Rutetid" => scheduled(),
@@ -435,15 +426,16 @@ messages! {
     too_many: "Svært mange bussar. Lista kan vere ufullstendig." => "Kuna mabasi mengi sana. Huenda orodha haijakamilika.", ke: "Kuna mabasi mengi. Huenda baadhi yake yasionekane kwenye orodha.";
 
     // Profile
-    synced: "Profil · synkronisert" => "Akaunti yangu · imeoanishwa";
-    syncing: "Profil · synkroniserer …" => "Akaunti yangu · inaoanishwa …";
-    conflict: "Profil · sjå endringar" => "Akaunti yangu · angalia mabadiliko";
-    check_sync: "Profil · sjekk synkronisering" => "Akaunti yangu · angalia tatizo";
-    reauth: "Profil · logg inn på nytt" => "Akaunti yangu · ingia tena";
-    profile: "Profil og synkronisering" => "Akaunti yangu";
+    synced: "Min konto · synkronisert" => "Akaunti yangu · imeoanishwa";
+    syncing: "Min konto · synkroniserer …" => "Akaunti yangu · inaoanishwa …";
+    conflict: "Min konto · sjå endringar" => "Akaunti yangu · angalia mabadiliko";
+    check_sync: "Min konto · sjekk synkronisering" => "Akaunti yangu · angalia tatizo";
+    reauth: "Min konto · logg inn på nytt" => "Akaunti yangu · ingia tena";
+    profile: "Min konto" => "Akaunti yangu";
+    profile_hint: "Lagre reisene og innstillingane dine slik at du kan bruke dei på andre einingar." => "Hifadhi safari na mipangilio yako ili uweze kuzitumia kwenye vifaa vingine.";
     bring_favourites: "Ta med favorittane dine" => "Beba vipendwa vyako", ke: "Tumia safari zako kwenye vifaa vingine";
     loading_profile: "Hentar profil …" => "Inapakia wasifu …";
-    sync_intro: "Med Authentik kan du synkronisere favorittar og innstillingar mellom einingar. Du kan framleis bruke Kyss utan konto." => "Ingia kupitia Authentik. Unaweza pia kutumia Kyss bila akaunti.";
+    sync_intro: "Logg inn med Authentik. Du kan framleis bruke Kyss utan konto." => "Ingia kupitia Authentik. Unaweza pia kutumia Kyss bila akaunti.";
     merge_info: "Du har ein lagra profil. Ved samanslåing tek vi med favorittane her og brukar innstillingane frå profilen." => "Una wasifu uliohifadhiwa. Ukiunganisha, tutaongeza vipendwa vya hapa na kutumia mipangilio ya wasifu.", ke: "Tayari una wasifu uliohifadhiwa. Ukiunganisha, tutaongeza safari za kifaa hiki na kutumia mipangilio ya wasifu wako.";
     sync_info: "Slå på synk for å lagre favorittar og innstillingar i profilen din." => "Washa uoanishaji ili kuhifadhi vipendwa na mipangilio katika wasifu wako.", ke: "Washa uoanishaji ili uhifadhi safari na mipangilio yako katika wasifu wako.";
     conflict_info: "Det er endringar på fleire einingar. Slå saman for å behalde favorittane frå begge." => "Kuna mabadiliko kwenye vifaa kadhaa. Unganisha ili kubaki na vipendwa vya vifaa vyote.", ke: "Kuna mabadiliko kwenye vifaa kadhaa. Unganisha ili uhifadhi safari kutoka kwenye vifaa vyote.";
@@ -548,17 +540,21 @@ mod tests {
     }
 
     #[test]
-    fn swahili_account_labels_explain_cross_device_access() {
-        let previous = ACTIVE.replace(Language::Nynorsk);
-        assert_eq!(profile(), "Profil og synkronisering");
-        assert_eq!(profile_hint(), None);
-        for language in [Language::Kiswahili, Language::KiswahiliKenya] {
+    fn account_labels_explain_cross_device_access() {
+        let previous = ACTIVE.get();
+        let sw = "Hifadhi safari na mipangilio yako ili uweze kuzitumia kwenye vifaa vingine.";
+        for (language, title, hint) in [
+            (
+                Language::Nynorsk,
+                "Min konto",
+                "Lagre reisene og innstillingane dine slik at du kan bruke dei på andre einingar.",
+            ),
+            (Language::Kiswahili, "Akaunti yangu", sw),
+            (Language::KiswahiliKenya, "Akaunti yangu", sw),
+        ] {
             ACTIVE.set(language);
-            assert_eq!(profile(), "Akaunti yangu");
-            assert_eq!(
-                profile_hint(),
-                Some("Hifadhi safari na mipangilio yako ili uweze kuzitumia kwenye vifaa vingine.")
-            );
+            assert_eq!(profile(), title);
+            assert_eq!(profile_hint(), hint);
             for label in [synced(), syncing(), conflict(), check_sync(), reauth()] {
                 assert!(label.starts_with(profile()));
             }

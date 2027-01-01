@@ -275,7 +275,7 @@ pub fn ProfilePanel() -> impl IntoView {
             .with(|s| s.as_ref().is_some_and(|p| p.profile.is_some()))
     };
     let connected = move || sync.last.with(Option::is_some);
-    let hint = move || msg::profile_hint().filter(|_| !connected());
+    let hint = move || (!connected()).then(msg::profile_hint);
     let stop = move || {
         disconnect();
         sync.last.set(None);
